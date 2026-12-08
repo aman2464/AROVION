@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@keyframes squatMove {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(16px); }
+}
+
+@keyframes pushupMove {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(10px) rotate(3deg); }
+}
+
+@keyframes jumpMove {
+  0%, 100% { transform: translateY(4px) scaleY(0.95); }
+  45% { transform: translateY(-16px) scaleY(1.04); }
+}
+
+@keyframes stretchMove {
+  0%, 100% { transform: scaleY(0.96) translateY(3px); }
+  50% { transform: scaleY(1.07) translateY(-6px); }
+}
+
+@keyframes corePulse {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(6deg); }
+}
+
+.anim-squat { animation: squatMove 1.8s ease-in-out infinite; }
+.anim-pushup { animation: pushupMove 1.6s ease-in-out infinite; }
+.anim-jump { animation: jumpMove 1.1s ease-in-out infinite; }
+.anim-stretch { animation: stretchMove 2.4s ease-in-out infinite; }
+.anim-core { animation: corePulse 1.7s ease-in-out infinite; }
