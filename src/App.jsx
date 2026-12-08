@@ -20,7 +20,12 @@ import {
   Loader2,
   MessageCircle,
   Bell,
+  Download,
 } from "lucide-react";
+
+const ANDROID_APK_URL =
+  import.meta.env.VITE_ANDROID_APK_URL ||
+  "https://github.com/aman2464/AROVION/releases/download/v1.0.0/AROVION-android.apk";
 
 function getTodayStr() {
   return getLocalTodayIso();
@@ -605,6 +610,21 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={ANDROID_APK_URL}
+            download="AROVION-android.apk"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Download Android App (.apk)"
+            className={`px-2.5 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition ${
+              theme.pillInactive ||
+              "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
+            }`}
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden md:inline">Android</span>
+          </a>
+
           <button
             type="button"
             onClick={() => setNotifOpen(true)}
