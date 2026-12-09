@@ -150,6 +150,24 @@ export default function App() {
       }
     }
 
+    if (data?.pet_id || data?.pet_name) {
+      const petMeta =
+        PET_CATALOG.find((p) => p.id === (data.pet_id || "shiba")) ||
+        PET_CATALOG[0];
+      const syncedName =
+        (data.pet_name || "").trim().slice(0, 18) || petMeta.name;
+
+      setSelectedPetId(petMeta.id);
+      setPetName(syncedName);
+
+      try {
+        localStorage.setItem(`arovion_pet_id_${uid}`, petMeta.id);
+        localStorage.setItem(`arovion_pet_name_${uid}`, syncedName);
+      } catch {
+        // Ignore storage error
+      }
+    }
+
     if (session?.access_token && session?.refresh_token) {
       saveDeviceAccount({
         id: uid,
@@ -578,7 +596,7 @@ export default function App() {
     }
   };
 
-  const handleSavePet = (newPetId, newPetName) => {
+  const handleSavePet = async (newPetId, newPetName) => {
     const chosen =
       PET_CATALOG.find((p) => p.id === newPetId) || PET_CATALOG[0];
     const cleanName = (newPetName || "").trim().slice(0, 18) || chosen.name;
@@ -592,6 +610,19 @@ export default function App() {
         localStorage.setItem(`arovion_pet_name_${uid}`, cleanName);
       } catch {
         // Ignore storage error
+      }
+
+      setProfile((prev) =>
+        prev ? { ...prev, pet_id: chosen.id, pet_name: cleanName } : prev
+      );
+
+      const { error } = await supabase
+        .from("profiles")
+        .update({ pet_id: chosen.id, pet_name: cleanName })
+        .eq("id", uid);
+
+      if (error) {
+        console.error("Failed to sync pet to Supabase:", error);
       }
     }
   };

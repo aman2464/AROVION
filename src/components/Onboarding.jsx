@@ -440,7 +440,7 @@ export default function Onboarding({ user, initialProfile, onComplete, onCancel 
   };
 
   return (
-    <div className="min-h-screen bg-[#04091a] p-4 sm:p-8 flex flex-col items-center">
+    <div className="min-h-dvh bg-[#04091a] p-4 sm:p-8 flex flex-col items-center">
       <div className="max-w-4xl w-full">
         {/* Top Header & Back to Dashboard Option */}
         <div className="flex items-center justify-between mb-6 gap-3">
