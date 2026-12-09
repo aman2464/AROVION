@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { App as CapacitorApp } from "@capacitor/app";
 import { supabase } from "./supabaseClient";
 import { APP_THEMES } from "./data/themes";
 import { soundEngine } from "./utils/soundEngine";
@@ -326,9 +327,58 @@ export default function App() {
     return () => {
       mounted = false;
       listener?.subscription?.unsubscribe();
-      soundEngine.stop();
     };
   }, [loadUserProfile, refreshLogs, loadPendingRequests, loadUnreadMessages]);
+
+  // Handle OAuth deep-link callback (com.arovion.health://auth-callback) on native Android
+  useEffect(() => {
+    let cancelled = false;
+    let listenerHandle = null;
+
+    const handleDeepLink = async ({ url }) => {
+      if (cancelled || !url || !url.startsWith("com.arovion.health://")) {
+        return;
+      }
+
+      try {
+        const parsedUrl = new URL(url);
+        const code = parsedUrl.searchParams.get("code");
+
+        if (code) {
+          await supabase.auth.exchangeCodeForSession(code);
+          return;
+        }
+
+        const hashParams = new URLSearchParams(
+          parsedUrl.hash.replace(/^#/, "")
+        );
+        const accessToken = hashParams.get("access_token");
+        const refreshToken = hashParams.get("refresh_token");
+
+        if (accessToken && refreshToken) {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+        }
+      } catch (err) {
+        console.error("OAuth deep link error:", err);
+      }
+    };
+
+    CapacitorApp.addListener("appUrlOpen", handleDeepLink).then((handle) => {
+      if (cancelled) {
+        handle.remove();
+      } else {
+        listenerHandle = handle;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      listenerHandle?.remove();
+    };
+  }, []);
 
   useEffect(() => {
     const uid = sessionUser?.id;
@@ -480,6 +530,17 @@ export default function App() {
     await loadPendingRequests(sessionUser.id);
   };
 
+  const handleSelectTrack = useCallback(
+    (trackId) => {
+      const nextTrack = trackId || "interstellar_cosmos";
+      setActiveTrack(nextTrack);
+      soundEngine.setVolume(volume);
+      soundEngine.start(nextTrack);
+      setMusicOn(true);
+    },
+    [volume]
+  );
+
   const handleSelectTheme = async (newThemeId) => {
     const normalized = normalizeThemeId(newThemeId);
     const chosen = APP_THEMES[normalized] || APP_THEMES.interstellar;
@@ -535,7 +596,6 @@ export default function App() {
     }
   };
 
-  // Use scope: "local" so other saved accounts' refresh tokens stay valid on Supabase
   const handleLogout = async () => {
     soundEngine.stop();
     setMusicOn(false);
@@ -551,19 +611,17 @@ export default function App() {
 
   if (!authReady || (sessionUser && !profileLoaded)) {
     return (
-      <div className="min-h-screen bg-[#060b16] text-white flex items-center justify-center gap-2.5 text-sm font-bold">
+      <div className="min-h-dvh bg-[#060b16] text-white flex items-center justify-center gap-2.5 text-sm font-bold">
         <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
         Loading AROVION...
       </div>
     );
   }
 
-  // Always show Login panel when signed out or clicking "Add New User"
   if (!sessionUser) {
     return <AuthPage />;
   }
 
-  // Show Onboarding if the signed-in user has not completed their profile yet
   if (!profile || !profile.goal) {
     return (
       <Onboarding
@@ -582,54 +640,54 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col ${
+      className={`min-h-dvh flex flex-col overflow-x-hidden ${
         theme.pageBg || "bg-[#060b16] text-white"
       }`}
     >
       <header
-        className={`sticky top-0 z-30 border-b px-4 sm:px-6 py-3 flex items-center justify-between gap-3 ${
+        className={`sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 ${
           theme.headerBg || "bg-slate-950/85 border-white/10 backdrop-blur-xl"
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <img
             src="/logo.png"
             alt="AROVION"
             className="w-8 h-8 object-contain shrink-0"
           />
-          <span className="font-extrabold text-base bg-gradient-to-r from-amber-400 to-emerald-400 bg-clip-text text-transparent">
+          <span className="font-extrabold text-sm sm:text-base bg-gradient-to-r from-amber-400 to-emerald-400 bg-clip-text text-transparent truncate">
             AROVION
           </span>
           <span
-            className={`text-xs hidden sm:inline truncate ${
+            className={`text-xs hidden md:inline truncate ${
               theme.textSecondary || "text-slate-300"
             }`}
           >
-            • {theme.badge} {theme.name}
+            - {theme.badge} {theme.name}
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <a
             href={ANDROID_APK_URL}
             download="AROVION-android.apk"
             target="_blank"
             rel="noopener noreferrer"
             title="Download Android App (.apk)"
-            className={`px-2.5 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 transition ${
+            className={`px-2 sm:px-2.5 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 transition ${
               theme.pillInactive ||
               "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
             }`}
           >
             <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="hidden md:inline">Android</span>
+            <span className="hidden lg:inline">Android</span>
           </a>
 
           <button
             type="button"
             onClick={() => setNotifOpen(true)}
             title="Notifications & Reminders"
-            className={`relative px-2.5 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`relative px-2 sm:px-2.5 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
               theme.pillInactive ||
               "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
             }`}
@@ -646,13 +704,13 @@ export default function App() {
             type="button"
             onClick={() => handleOpenChat(null, false)}
             title="Open Squad Messages"
-            className={`relative px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`relative px-2 sm:px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
               theme.pillInactive ||
               "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
             }`}
           >
             <MessageCircle className="w-3.5 h-3.5 text-sky-400" />
-            <span className="hidden sm:inline">Chat</span>
+            <span className="hidden md:inline">Chat</span>
             {unreadChatCount > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">
                 {unreadChatCount > 9 ? "9+" : unreadChatCount}
@@ -663,13 +721,13 @@ export default function App() {
           <button
             type="button"
             onClick={() => setPetModalOpen(true)}
-            className={`px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`px-2 sm:px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
               theme.pillInactive ||
               "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
             }`}
           >
-            <PawPrint className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="truncate max-w-[110px]">
+            <PawPrint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate max-w-[68px] sm:max-w-[110px]">
               {petName || activePetMeta.name}
             </span>
           </button>
@@ -677,7 +735,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setThemeGalleryOpen(true)}
-            className={`px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`px-2 sm:px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
               theme.pillInactive ||
               "bg-slate-900/70 border-white/10 text-slate-300 hover:text-white"
             }`}
@@ -685,13 +743,13 @@ export default function App() {
             <Palette
               className={`w-3.5 h-3.5 ${theme.accentText || "text-amber-400"}`}
             />
-            <span className="hidden sm:inline">Themes</span>
+            <span className="hidden md:inline">Themes</span>
           </button>
 
           <button
             type="button"
             onClick={handleToggleMusic}
-            className={`px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition ${
+            className={`px-2 sm:px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1 cursor-pointer transition ${
               musicOn
                 ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-400"
                 : theme.pillInactive ||
@@ -700,11 +758,13 @@ export default function App() {
           >
             {musicOn ? (
               <>
-                <Volume2 className="w-3.5 h-3.5" /> Beats ON
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Beats ON</span>
               </>
             ) : (
               <>
-                <VolumeX className="w-3.5 h-3.5" /> Beats OFF
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Beats OFF</span>
               </>
             )}
           </button>
@@ -726,12 +786,7 @@ export default function App() {
         externalMusicOn={musicOn}
         onToggleExternalMusic={handleToggleMusic}
         externalActiveTrack={activeTrack}
-        onSelectExternalTrack={(tid) => {
-          setActiveTrack(tid);
-          soundEngine.setVolume(volume);
-          soundEngine.start(tid);
-          setMusicOn(true);
-        }}
+        onSelectExternalTrack={handleSelectTrack}
         externalVolume={volume}
         onChangeExternalVolume={(v) => {
           setVolume(v);

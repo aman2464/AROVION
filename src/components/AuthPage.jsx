@@ -11,6 +11,21 @@ import {
   EyeOff,
 } from "lucide-react";
 
+function isNativeCapacitor() {
+  try {
+    return Boolean(window?.Capacitor?.isNativePlatform?.());
+  } catch {
+    return false;
+  }
+}
+
+function getAuthRedirectUrl() {
+  if (isNativeCapacitor()) {
+    return "com.arovion.health://auth-callback";
+  }
+  return window.location.origin;
+}
+
 function getPasswordStrength(pw) {
   let score = 0;
   if (pw.length >= 8) score++;
@@ -89,10 +104,11 @@ export default function AuthPage({ onAuthSuccess }) {
     setSuccessMsg("");
     setGoogleLoading(true);
     try {
+      const redirectTo = getAuthRedirectUrl();
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: window.location.origin,
+          redirectTo,
           queryParams: {
             prompt: "select_account",
           },
@@ -112,9 +128,11 @@ export default function AuthPage({ onAuthSuccess }) {
     setLoading(true);
 
     try {
+      const redirectUrl = getAuthRedirectUrl();
+
       if (mode === "forgot") {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: window.location.origin,
+          redirectTo: redirectUrl,
         });
         if (error) throw error;
         setSuccessMsg(
@@ -132,7 +150,7 @@ export default function AuthPage({ onAuthSuccess }) {
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin,
+            emailRedirectTo: redirectUrl,
             data: { full_name: fullName },
           },
         });
@@ -160,7 +178,7 @@ export default function AuthPage({ onAuthSuccess }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#04091a] flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-[#04091a] flex items-center justify-center p-4">
       <div className="max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
         <div className="flex flex-col items-center mb-6">
           <img
@@ -352,7 +370,6 @@ export default function AuthPage({ onAuthSuccess }) {
                 </button>
               </div>
 
-              {/* Password Security Indicator on Register */}
               {mode === "register" && password && (
                 <div className="mt-2.5 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
@@ -371,28 +388,28 @@ export default function AuthPage({ onAuthSuccess }) {
                     <span
                       className={password.length >= 8 ? "text-emerald-400" : ""}
                     >
-                      • 8+ characters
+                      - 8+ characters
                     </span>
                     <span
                       className={
                         /[A-Z]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      • 1 Uppercase
+                      - 1 Uppercase
                     </span>
                     <span
                       className={
                         /[0-9]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      • 1 Number
+                      - 1 Number
                     </span>
                     <span
                       className={
                         /[^A-Za-z0-9]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      • 1 Symbol (@#$)
+                      - 1 Symbol (@#$)
                     </span>
                   </div>
                 </div>
