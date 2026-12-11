@@ -105,7 +105,10 @@ export default function FriendsSquad({
       const safeConns = Array.isArray(conns) ? conns : [];
       setConnections(safeConns);
 
-      if (onFriendCountChange) onFriendCountChange(0);
+      const acceptedCount = safeConns.filter(
+        (c) => c.status === "accepted"
+      ).length;
+      if (onFriendCountChange) onFriendCountChange(acceptedCount);
 
       const otherIds = safeConns.map((c) =>
         c.user_id === uid ? c.friend_id : c.user_id
@@ -117,7 +120,7 @@ export default function FriendsSquad({
         supabase
           .from("profiles")
           .select(
-            "id, full_name, avatar_url, friend_code, bmi, goal, target_calories, target_protein, water_liters, bio, is_public"
+            "id, full_name, avatar_url, friend_code, bmi, goal, target_calories, target_protein, water_liters, bio, is_public, pet_id, pet_name"
           )
           .in("id", allIds),
         supabase
@@ -200,7 +203,7 @@ export default function FriendsSquad({
       const { data, error } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, avatar_url, friend_code, bmi, goal, target_calories, target_protein, water_liters, bio, is_public"
+          "id, full_name, avatar_url, friend_code, bmi, goal, target_calories, target_protein, water_liters, bio, is_public, pet_id, pet_name"
         )
         .neq("id", uid)
         .or(`full_name.ilike.%${q}%,friend_code.ilike.%${q}%`)
@@ -235,7 +238,8 @@ export default function FriendsSquad({
           `and(user_id.eq.${uid},friend_id.eq.${targetProfile.id}),and(user_id.eq.${targetProfile.id},friend_id.eq.${uid})`
         );
 
-      const existing = (existingRows || [])[0] || findExistingConnection(targetProfile.id);
+      const existing =
+        (existingRows || [])[0] || findExistingConnection(targetProfile.id);
 
       if (existing) {
         if (existing.status === "pending" && existing.requester_id === uid) {
@@ -680,7 +684,8 @@ export default function FriendsSquad({
               <div className="space-y-2 pt-2">
                 {searchResults.length === 0 ? (
                   <p className={`text-xs py-2 ${theme.textSecondary}`}>
-                    No matching AROVION profiles found for "{searchQuery}".
+                    No matching AROVION profiles found for &ldquo;{searchQuery}
+                    &rdquo;.
                   </p>
                 ) : (
                   searchResults.map((person) => {
@@ -729,7 +734,7 @@ export default function FriendsSquad({
                               ID:{" "}
                               {person.friend_code ||
                                 `ARV-${person.id.slice(0, 5).toUpperCase()}`}{" "}
-                              • Goal:{" "}
+                              - Goal:{" "}
                               <span className="uppercase text-emerald-300 font-semibold">
                                 {(person.goal || "wellness").replace("_", " ")}
                               </span>
@@ -978,7 +983,8 @@ export default function FriendsSquad({
 
                           {entry.overviewHidden ? (
                             <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1">
-                              <Lock className="w-3 h-3" /> Health Overview is private
+                              <Lock className="w-3 h-3" /> Health Overview is
+                              private
                             </p>
                           ) : (
                             <p className={`text-xs mt-0.5 ${theme.textSecondary}`}>
@@ -990,7 +996,7 @@ export default function FriendsSquad({
                                   " "
                                 )}
                               </strong>{" "}
-                              • {entry.weeklyWorkouts} exercises this week (
+                              - {entry.weeklyWorkouts} exercises this week (
                               {entry.activeDays} active days)
                             </p>
                           )}
@@ -1048,12 +1054,14 @@ export default function FriendsSquad({
               <EyeOff className="w-4 h-4" /> Muted Overview ({mutedByMe.length})
             </h3>
             <p className={`text-[11px] ${theme.textSecondary}`}>
-              Friends listed here cannot view your live Health Overview or badges.
+              Friends listed here cannot view your live Health Overview or
+              badges.
             </p>
 
             {mutedByMe.length === 0 ? (
               <p className="text-xs text-slate-500 py-3 text-center rounded-2xl border border-white/5 bg-black/15">
-                No muted friends. Click any friend to mute your overview for them.
+                No muted friends. Click any friend to mute your overview for
+                them.
               </p>
             ) : (
               <div className="space-y-2">

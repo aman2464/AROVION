@@ -194,12 +194,6 @@ export default function Dashboard({
     };
   }, [user?.id, profile?.full_name, profile?.avatar_url]);
 
-  useEffect(() => {
-    return () => {
-      soundEngine.stop();
-    };
-  }, []);
-
   const handleSmartSwitchAccount = () => {
     const latest = getDeviceAccounts();
     setDeviceAccounts(latest);
@@ -450,7 +444,6 @@ export default function Dashboard({
     [todayFoods]
   );
 
-  // Live Carbohydrates & Healthy Fats (uses logged values or derives from non-protein kcal)
   const { todayCarbs, todayFat } = useMemo(() => {
     let carbsSum = 0;
     let fatSum = 0;
@@ -716,11 +709,11 @@ export default function Dashboard({
                       <strong className={`uppercase ${theme.secondaryText}`}>
                         {profile?.goal?.replace("_", " ")}
                       </strong>{" "}
-                      • BMI:{" "}
+                      - BMI:{" "}
                       <strong className={theme.textPrimary}>
                         {profile?.bmi}
                       </strong>{" "}
-                      • Net Calories Today:{" "}
+                      - Net Calories Today:{" "}
                       <strong className={theme.accentText}>
                         {todayCalories - todayBurned} kcal
                       </strong>

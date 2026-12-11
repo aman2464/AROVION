@@ -398,6 +398,27 @@ export default function App() {
     };
   }, []);
 
+  // Keep beats running/resuming cleanly whenever returning to the site while musicOn is active
+  useEffect(() => {
+    if (!musicOn) return;
+
+    const ensureLoopRunning = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      soundEngine.setVolume(volume);
+      if (!soundEngine.isPlaying || !soundEngine.audio || soundEngine.audio.paused) {
+        soundEngine.start(activeTrack);
+      }
+    };
+
+    document.addEventListener("visibilitychange", ensureLoopRunning);
+    window.addEventListener("focus", ensureLoopRunning);
+
+    return () => {
+      document.removeEventListener("visibilitychange", ensureLoopRunning);
+      window.removeEventListener("focus", ensureLoopRunning);
+    };
+  }, [musicOn, activeTrack, volume]);
+
   useEffect(() => {
     const uid = sessionUser?.id;
     if (!uid) return;

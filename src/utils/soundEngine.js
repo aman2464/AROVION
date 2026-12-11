@@ -1,5 +1,5 @@
 // Lightweight MP3 Audio Engine for AROVION
-// Loops the active theme's /music/<file>.mp3 continuously
+// Loops one active track cleanly, stops immediately on Beats OFF, and resumes on tab return
 
 const TRACK_AUDIO_MAP = {
   cybercity_neon: "/music/cybercity.mp3",
@@ -35,6 +35,9 @@ class CinematicSoundEngine {
     this.isPlaying = false;
     this.currentTrack = "interstellar_cosmos";
     this.volume = 0.55;
+    this._token = 0;
+    this._needsResume = false;
+    this._bindLifecycle();
   }
 
   resolveUrl(trackId) {
@@ -47,24 +50,142 @@ class CinematicSoundEngine {
     return TRACK_AUDIO_MAP.default;
   }
 
-  ensureAudio() {
-    if (!this.audio) {
-      const el = new Audio();
-      el.loop = true;
-      el.preload = "auto";
-      el.addEventListener("ended", () => {
-        if (!this.isPlaying) return;
-        el.currentTime = 0;
-        const p = el.play();
-        if (p && typeof p.catch === "function") {
-          p.catch(() => {});
+  _destroyAudio(el) {
+    if (!el) return;
+    el.onended = null;
+    el.onpause = null;
+    el.onplaying = null;
+    el.onerror = null;
+    try {
+      el.pause();
+    } catch {
+      // Ignore pause errors
+    }
+    try {
+      el.currentTime = 0;
+      el.removeAttribute("src");
+      el.load();
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  _playElement(el, token) {
+    if (!el || !this.isPlaying || token !== this._token || this.audio !== el) {
+      this._destroyAudio(el);
+      return;
+    }
+
+    el.loop = true;
+    el.volume = this.volume;
+
+    const p = el.play();
+    if (p && typeof p.then === "function") {
+      p.then(() => {
+        if (!this.isPlaying || token !== this._token || this.audio !== el) {
+          this._destroyAudio(el);
+          return;
+        }
+        this._needsResume = false;
+      }).catch(() => {
+        if (this.isPlaying && token === this._token && this.audio === el) {
+          this._needsResume = true;
         }
       });
-      this.audio = el;
+    } else {
+      this._needsResume = false;
     }
-    this.audio.loop = true;
-    this.audio.volume = this.volume;
-    return this.audio;
+  }
+
+  _buildAudioForTrack(url, token) {
+    const el = new Audio(url);
+    el.loop = true;
+    el.preload = "auto";
+    el.volume = this.volume;
+
+    el.onplaying = () => {
+      if (!this.isPlaying || token !== this._token || this.audio !== el) {
+        this._destroyAudio(el);
+        return;
+      }
+      this._needsResume = false;
+    };
+
+    el.onpause = () => {
+      if (!this.isPlaying || token !== this._token || this.audio !== el) return;
+      this._needsResume = true;
+    };
+
+    el.onended = () => {
+      if (!this.isPlaying || token !== this._token || this.audio !== el) {
+        this._destroyAudio(el);
+        return;
+      }
+      el.currentTime = 0;
+      this._playElement(el, token);
+    };
+
+    return el;
+  }
+
+  _resumeActiveTrack() {
+    if (!this.isPlaying) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+
+    const token = this._token;
+    const url = this.resolveUrl(this.currentTrack);
+
+    if (!this.audio) {
+      const fresh = this._buildAudioForTrack(url, token);
+      this.audio = fresh;
+      this._playElement(fresh, token);
+      return;
+    }
+
+    if (this.audio.paused || this.audio.ended || this._needsResume) {
+      this._playElement(this.audio, token);
+    }
+  }
+
+  _bindLifecycle() {
+    if (typeof window === "undefined") return;
+
+    const onReturn = () => {
+      if (!this.isPlaying) return;
+      if (typeof document !== "undefined" && document.hidden) {
+        this._needsResume = true;
+        return;
+      }
+      this._resumeActiveTrack();
+    };
+
+    const onUserInteraction = () => {
+      if (!this.isPlaying) return;
+      if (
+        !this.audio ||
+        this.audio.paused ||
+        this.audio.ended ||
+        this._needsResume
+      ) {
+        this._resumeActiveTrack();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    window.addEventListener("pointerdown", onUserInteraction, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("touchstart", onUserInteraction, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("keydown", onUserInteraction, {
+      passive: true,
+      capture: true,
+    });
   }
 
   setVolume(val) {
@@ -76,44 +197,35 @@ class CinematicSoundEngine {
   }
 
   start(trackId = "interstellar_cosmos") {
+    this._token += 1;
+    const token = this._token;
+
     const chosenTrack =
       TRACK_AUDIO_MAP[trackId] ? trackId : trackId || "interstellar_cosmos";
-    const nextUrl = this.resolveUrl(chosenTrack);
-    const audio = this.ensureAudio();
+    const url = this.resolveUrl(chosenTrack);
+
+    if (this.audio) {
+      this._destroyAudio(this.audio);
+      this.audio = null;
+    }
 
     this.currentTrack = chosenTrack;
     this.isPlaying = true;
-    audio.loop = true;
-    audio.volume = this.volume;
+    this._needsResume = false;
 
-    const currentSrcPath = audio.src
-      ? new URL(audio.src, window.location.origin).pathname
-      : "";
-
-    if (currentSrcPath !== nextUrl) {
-      audio.src = nextUrl;
-      audio.load();
-    } else if (audio.ended) {
-      audio.currentTime = 0;
-    }
-
-    const playPromise = audio.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        // Will play cleanly on user gesture if blocked by autoplay policy
-      });
-    }
+    const fresh = this._buildAudioForTrack(url, token);
+    this.audio = fresh;
+    this._playElement(fresh, token);
   }
 
   stop() {
+    this._token += 1;
     this.isPlaying = false;
+    this._needsResume = false;
+
     if (this.audio) {
-      try {
-        this.audio.pause();
-        this.audio.currentTime = 0;
-      } catch {
-        // Ignore pause/reset errors
-      }
+      this._destroyAudio(this.audio);
+      this.audio = null;
     }
   }
 }

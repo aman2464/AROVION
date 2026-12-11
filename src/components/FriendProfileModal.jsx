@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { supabase } from "../supabaseClient";
 import { PET_CATALOG } from "../data/petCatalog";
 import { fetchTodayWaterCount, getLocalTodayIso } from "../utils/waterSync";
@@ -114,17 +114,31 @@ function computeBadges({
   return badges;
 }
 
-function readPetInfo(targetId) {
-  if (!targetId) return { species: "Kitsune Pup", name: "Kitsune Pup" };
-  try {
-    const savedId = localStorage.getItem(`arovion_pet_id_${targetId}`) || "shiba";
-    const meta = PET_CATALOG.find((p) => p.id === savedId) || PET_CATALOG[0];
-    const savedName =
-      localStorage.getItem(`arovion_pet_name_${targetId}`) || meta.name;
-    return { species: meta.name, name: savedName };
-  } catch {
-    return { species: "Kitsune Pup", name: "Kitsune Pup" };
+function resolvePetInfo(targetId, profileRow) {
+  let rawId = profileRow?.pet_id || "";
+  let rawName = profileRow?.pet_name || "";
+
+  if (!rawId && targetId) {
+    try {
+      rawId = localStorage.getItem(`arovion_pet_id_${targetId}`) || "";
+    } catch {
+      // Ignore storage error
+    }
   }
+
+  if (!rawName && targetId) {
+    try {
+      rawName = localStorage.getItem(`arovion_pet_name_${targetId}`) || "";
+    } catch {
+      // Ignore storage error
+    }
+  }
+
+  const meta =
+    PET_CATALOG.find((p) => p.id === (rawId || "shiba")) || PET_CATALOG[0];
+  const cleanName = (rawName || "").trim().slice(0, 18) || meta.name;
+
+  return { species: meta.name, name: cleanName };
 }
 
 function FriendProfileModalBody({
@@ -146,17 +160,21 @@ function FriendProfileModalBody({
   const [friendsList, setFriendsList] = useState([]);
   const [zoomPhoto, setZoomPhoto] = useState(false);
   const [busyAction, setBusyAction] = useState("");
+  const [remoteProfile, setRemoteProfile] = useState(null);
 
   const [foodLogs, setFoodLogs] = useState([]);
   const [workoutLogs, setWorkoutLogs] = useState([]);
   const [waterGlasses, setWaterGlasses] = useState(0);
 
+  const initialProfileRef = useRef(friendProfile);
   const uid = currentUser?.id;
   const targetId = friendProfile?.id;
   const isOwnProfile = Boolean(uid && targetId && uid === targetId);
   const isAcceptedFriend = connection?.status === "accepted";
   const isPendingRequest = connection?.status === "pending";
-  const isPublicProfile = friendProfile?.is_public !== false;
+
+  const activeProfile = remoteProfile || friendProfile;
+  const isPublicProfile = activeProfile?.is_public !== false;
 
   const isUserSide = connection?.user_id === uid;
   const myOverviewHiddenFromThem = isUserSide
@@ -177,12 +195,20 @@ function FriendProfileModalBody({
     let active = true;
 
     const loadProfileDetails = async () => {
+      setLoadingData(true);
       try {
-        const { data: fConns } = await supabase
-          .from("friend_connections")
-          .select("user_id, friend_id")
-          .eq("status", "accepted")
-          .or(`user_id.eq.${targetId},friend_id.eq.${targetId}`);
+        const [{ data: freshProf }, { data: fConns }] = await Promise.all([
+          supabase.from("profiles").select("*").eq("id", targetId).maybeSingle(),
+          supabase
+            .from("friend_connections")
+            .select("user_id, friend_id")
+            .eq("status", "accepted")
+            .or(`user_id.eq.${targetId},friend_id.eq.${targetId}`),
+        ]);
+
+        if (active && freshProf) {
+          setRemoteProfile(freshProf);
+        }
 
         const fIds = Array.from(
           new Set(
@@ -197,7 +223,7 @@ function FriendProfileModalBody({
           const { data: profs } = await supabase
             .from("profiles")
             .select(
-              "id, full_name, avatar_url, friend_code, bmi, goal, bio, is_public"
+              "id, full_name, avatar_url, friend_code, bmi, goal, bio, is_public, pet_id, pet_name"
             )
             .in("id", fIds);
           fProfiles = profs || [];
@@ -205,7 +231,14 @@ function FriendProfileModalBody({
 
         if (active) setFriendsList(fProfiles);
 
-        if (!canViewHealthOverview) {
+        const resolvedProf = freshProf || initialProfileRef.current;
+        const resolvedPublic = resolvedProf?.is_public !== false;
+        const resolvedCanViewFull =
+          isOwnProfile || resolvedPublic || isAcceptedFriend;
+        const resolvedCanViewOverview =
+          resolvedCanViewFull && !theirOverviewHiddenFromMe;
+
+        if (!resolvedCanViewOverview) {
           if (active) {
             setFoodLogs([]);
             setWorkoutLogs([]);
@@ -245,19 +278,19 @@ function FriendProfileModalBody({
     return () => {
       active = false;
     };
-  }, [targetId, canViewHealthOverview]);
+  }, [targetId, isOwnProfile, isAcceptedFriend, theirOverviewHiddenFromMe]);
 
   const today = getTodayStr();
   const targetCal = Math.max(
     1200,
-    Number(friendProfile?.target_calories) || 2000
+    Number(activeProfile?.target_calories) || 2000
   );
-  const targetPro = Math.max(40, Number(friendProfile?.target_protein) || 100);
+  const targetPro = Math.max(40, Number(activeProfile?.target_protein) || 100);
 
   const rawGlasses =
-    Number(friendProfile?.target_glasses) ||
-    (Number(friendProfile?.water_liters)
-      ? Math.round((Number(friendProfile.water_liters) * 1000) / 250)
+    Number(activeProfile?.target_glasses) ||
+    (Number(activeProfile?.water_liters)
+      ? Math.round((Number(activeProfile.water_liters) * 1000) / 250)
       : 7);
   const targetGlasses = Math.max(1, rawGlasses);
 
@@ -303,7 +336,7 @@ function FriendProfileModalBody({
     );
     const activeDays = new Set(workoutLogs.map((w) => w.logged_date)).size;
 
-    const bmi = Number(friendProfile?.bmi) || 22;
+    const bmi = Number(activeProfile?.bmi) || 22;
     const bmiScore = bmi >= 18.5 && bmi <= 25 ? 35 : 22;
     const workoutScore = Math.min(40, workoutLogs.length * 4);
     const consistencyScore = Math.min(25, activeDays * 5);
@@ -365,17 +398,17 @@ function FriendProfileModalBody({
       chartData,
       badges,
     };
-  }, [foodLogs, workoutLogs, today, targetCal, targetPro, friendProfile?.bmi]);
+  }, [foodLogs, workoutLogs, today, targetCal, targetPro, activeProfile?.bmi]);
 
-  const displayName = friendProfile.full_name || "AROVION Member";
+  const displayName = activeProfile.full_name || "AROVION Member";
   const initial = displayName.charAt(0).toUpperCase();
-  const petInfo = readPetInfo(targetId);
+  const petInfo = resolvePetInfo(targetId, activeProfile);
 
   const handleFollowOrRequest = async () => {
     if (!onSendRequest || busyAction) return;
     setBusyAction("follow");
     try {
-      await onSendRequest(friendProfile);
+      await onSendRequest(activeProfile);
     } finally {
       setBusyAction("");
     }
@@ -440,9 +473,9 @@ function FriendProfileModalBody({
                 title="Click to zoom profile photo"
                 className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-emerald-400/70 bg-slate-800 flex items-center justify-center shrink-0 cursor-pointer group"
               >
-                {friendProfile.avatar_url ? (
+                {activeProfile.avatar_url ? (
                   <img
-                    src={friendProfile.avatar_url}
+                    src={activeProfile.avatar_url}
                     alt={displayName}
                     className="w-full h-full object-cover"
                   />
@@ -498,15 +531,15 @@ function FriendProfileModalBody({
                   </button>
                   <span className="text-slate-400">
                     ID:{" "}
-                    {friendProfile.friend_code ||
+                    {activeProfile.friend_code ||
                       `ARV-${(targetId || "").slice(0, 5).toUpperCase()}`}
                   </span>
                 </div>
 
                 {/* Optional Bio */}
-                {canViewFullProfile && friendProfile.bio && (
+                {canViewFullProfile && activeProfile.bio && (
                   <p className="text-xs text-slate-300 leading-relaxed pt-0.5">
-                    {friendProfile.bio}
+                    {activeProfile.bio}
                   </p>
                 )}
               </div>
@@ -528,7 +561,7 @@ function FriendProfileModalBody({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenChat(friendProfile);
+                  onOpenChat(activeProfile);
                 }}
                 className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-lg"
               >
@@ -679,13 +712,13 @@ function FriendProfileModalBody({
                     <p className="text-xs text-slate-300 mt-1">
                       Goal:{" "}
                       <strong className="uppercase text-amber-300">
-                        {(friendProfile.goal || "wellness").replace("_", " ")}
+                        {(activeProfile.goal || "wellness").replace("_", " ")}
                       </strong>{" "}
-                      • BMI{" "}
+                      - BMI{" "}
                       <strong className="text-white">
-                        {friendProfile.bmi || "—"}
+                        {activeProfile.bmi || "—"}
                       </strong>{" "}
-                      • Net:{" "}
+                      - Net:{" "}
                       <strong className="text-emerald-300">
                         {summary.todayCalories - summary.todayBurned} kcal
                       </strong>
@@ -1026,9 +1059,9 @@ function FriendProfileModalBody({
             </button>
 
             <div className="w-72 h-72 sm:w-80 sm:h-80 rounded-full overflow-hidden border-4 border-emerald-400/70 bg-slate-900 flex items-center justify-center shadow-2xl">
-              {friendProfile.avatar_url ? (
+              {activeProfile.avatar_url ? (
                 <img
-                  src={friendProfile.avatar_url}
+                  src={activeProfile.avatar_url}
                   alt={displayName}
                   className="w-full h-full object-cover"
                 />
