@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { supabase } from "../supabaseClient";
 import {
   FOOD_TABS,
@@ -21,8 +21,240 @@ import {
   Flame,
 } from "lucide-react";
 
+const EXTRA_SPICES_AND_VEGGIES = [
+  {
+    id: "veg_cabbage_raw",
+    name: "Cabbage (Patta Gobhi)",
+    category: "Vegetables & Fruits",
+    unit: "100g",
+    calories: 25,
+    protein: 1.3,
+    carbs: 5.8,
+    fat: 0.1,
+    tags: "cabbage cabage patta gobhi band gobhi vegetable veggie",
+  },
+  {
+    id: "veg_hyacinth_beans",
+    name: "Hyacinth Beans (Sem / Lablab Beans)",
+    category: "Vegetables & Fruits",
+    unit: "100g",
+    calories: 52,
+    protein: 2.8,
+    carbs: 10.2,
+    fat: 0.3,
+    tags: "hyacinth beans sem lablab phali bean vegetable veggie",
+  },
+  {
+    id: "spice_turmeric_haldi",
+    name: "Turmeric Powder (Haldi)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 10,
+    protein: 0.3,
+    carbs: 2.0,
+    fat: 0.2,
+    tags: "turmeric haldi spice masala",
+  },
+  {
+    id: "spice_cumin_jeera",
+    name: "Cumin Seeds / Powder (Jeera)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 11,
+    protein: 0.5,
+    carbs: 1.3,
+    fat: 0.7,
+    tags: "cumin jeera zeera spice seeds",
+  },
+  {
+    id: "spice_coriander_dhaniya",
+    name: "Coriander Powder (Dhaniya)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 9,
+    protein: 0.4,
+    carbs: 1.6,
+    fat: 0.5,
+    tags: "coriander dhaniya powder spice",
+  },
+  {
+    id: "spice_garam_masala",
+    name: "Garam Masala",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 11,
+    protein: 0.4,
+    carbs: 1.5,
+    fat: 0.5,
+    tags: "garam masala spice blend",
+  },
+  {
+    id: "spice_red_chilli",
+    name: "Red Chilli Powder (Lal Mirch)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 9,
+    protein: 0.4,
+    carbs: 1.5,
+    fat: 0.4,
+    tags: "red chilli chili lal mirch spice",
+  },
+  {
+    id: "spice_black_pepper",
+    name: "Black Pepper (Kali Mirch)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (2.5g)",
+    calories: 6,
+    protein: 0.3,
+    carbs: 1.6,
+    fat: 0.1,
+    tags: "black pepper kali mirch spice",
+  },
+  {
+    id: "spice_mustard_rai",
+    name: "Mustard Seeds (Rai / Sarson)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (4g)",
+    calories: 20,
+    protein: 1.0,
+    carbs: 1.1,
+    fat: 1.4,
+    tags: "mustard seeds rai sarson spice",
+  },
+  {
+    id: "spice_fenugreek_methi",
+    name: "Fenugreek Seeds / Kasuri Methi",
+    category: "Solo Ingredients",
+    unit: "1 tsp (3g)",
+    calories: 10,
+    protein: 0.7,
+    carbs: 1.7,
+    fat: 0.2,
+    tags: "fenugreek methi kasuri spice",
+  },
+  {
+    id: "spice_cinnamon_dalchini",
+    name: "Cinnamon (Dalchini)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (2.5g)",
+    calories: 6,
+    protein: 0.1,
+    carbs: 2.0,
+    fat: 0.0,
+    tags: "cinnamon dalchini spice",
+  },
+  {
+    id: "spice_cardamom_elaichi",
+    name: "Cardamom (Elaichi)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (2g)",
+    calories: 6,
+    protein: 0.2,
+    carbs: 1.4,
+    fat: 0.1,
+    tags: "cardamom elaichi spice",
+  },
+  {
+    id: "spice_cloves_laung",
+    name: "Cloves (Laung)",
+    category: "Solo Ingredients",
+    unit: "1 tsp (2g)",
+    calories: 6,
+    protein: 0.1,
+    carbs: 1.3,
+    fat: 0.4,
+    tags: "cloves laung spice",
+  },
+  {
+    id: "spice_hing_asafoetida",
+    name: "Asafoetida (Hing)",
+    category: "Solo Ingredients",
+    unit: "1 pinch (0.5g)",
+    calories: 2,
+    protein: 0.0,
+    carbs: 0.3,
+    fat: 0.0,
+    tags: "asafoetida hing spice",
+  },
+];
+
 function getTodayStr() {
   return new Date().toISOString().split("T")[0];
+}
+
+function normalizeForMatch(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Bounded Levenshtein edit distance for mistype tolerance
+function editDistance(a, b) {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 3) return 4;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+  return dp[m][n];
+}
+
+function fuzzyScoreFood(item, rawQuery) {
+  const q = normalizeForMatch(rawQuery);
+  if (!q) return 1;
+
+  const haystack = normalizeForMatch(
+    `${item.name} ${item.category} ${item.tags || ""}`
+  );
+  if (haystack.includes(q)) return 100;
+
+  const qTokens = q.split(" ").filter(Boolean);
+  const words = haystack.split(" ").filter(Boolean);
+
+  let totalScore = 0;
+  for (const qt of qTokens) {
+    if (haystack.includes(qt)) {
+      totalScore += 40;
+      continue;
+    }
+    const maxDist = qt.length <= 4 ? 1 : qt.length <= 7 ? 2 : 3;
+    let bestWordDist = Infinity;
+    for (const w of words) {
+      if (w.startsWith(qt) || qt.startsWith(w)) {
+        bestWordDist = Math.min(bestWordDist, 0);
+        break;
+      }
+      const d = editDistance(qt, w);
+      if (d < bestWordDist) bestWordDist = d;
+    }
+    if (bestWordDist <= maxDist) {
+      totalScore += Math.max(10, 30 - bestWordDist * 8);
+    } else {
+      return 0;
+    }
+  }
+  return totalScore;
+}
+
+function readDraftStorage(key, fallback) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export default function MealLoggerStudio({
@@ -32,22 +264,44 @@ export default function MealLoggerStudio({
   onSubmitted,
 }) {
   const today = getTodayStr();
+  const draftKey = `arovion_meal_draft_${user?.id || "guest"}`;
+  const initialDraft = readDraftStorage(draftKey, {});
+
+  const combinedFoods = useMemo(() => {
+    const seenIds = new Set((UNIVERSAL_FOODS || []).map((f) => f.id));
+    const extras = EXTRA_SPICES_AND_VEGGIES.filter((e) => !seenIds.has(e.id));
+    return [...(UNIVERSAL_FOODS || []), ...extras];
+  }, []);
 
   // Studio Mode: "browse" (Specific + Global Search) | "builder" (Custom Dish / Curry Builder)
-  const [studioMode, setStudioMode] = useState("browse");
+  const [studioMode, setStudioMode] = useState(
+    initialDraft.studioMode || "browse"
+  );
 
   // Search & Filter States
-  const [selectedCategory, setSelectedCategory] = useState("All");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState(
+    initialDraft.selectedCategory || "All"
+  );
+  const [searchQuery, setSearchQuery] = useState(initialDraft.searchQuery || "");
   const [globalResults, setGlobalResults] = useState([]);
   const [searchingGlobal, setSearchingGlobal] = useState(false);
   const [globalSearchedTerm, setGlobalSearchedTerm] = useState("");
 
   // Custom Dish / Curry Builder States
-  const [dishName, setDishName] = useState("");
-  const [dishIngSearch, setDishIngSearch] = useState("");
-  const [dishIngredients, setDishIngredients] = useState([]); // [{ ...food, qty }]
-  const [cookingMethodId, setCookingMethodId] = useState("curry");
+  const [dishName, setDishName] = useState(initialDraft.dishName || "");
+  const [dishIngSearch, setDishIngSearch] = useState(
+    initialDraft.dishIngSearch || ""
+  );
+  const [dishIngredients, setDishIngredients] = useState(
+    Array.isArray(initialDraft.dishIngredients)
+      ? initialDraft.dishIngredients
+      : []
+  );
+  const [cookingMethodId, setCookingMethodId] = useState(
+    initialDraft.cookingMethodId || "curry"
+  );
+  const [builderGlobalResults, setBuilderGlobalResults] = useState([]);
+  const [searchingBuilderGlobal, setSearchingBuilderGlobal] = useState(false);
 
   // Manual Quick-Add Fallback
   const [customFoodName, setCustomFoodName] = useState("");
@@ -56,55 +310,142 @@ export default function MealLoggerStudio({
   const [customQty, setCustomQty] = useState(1);
 
   // Meal Tray & Water States
-  const [mealType, setMealType] = useState("Lunch");
-  const [mealTray, setMealTray] = useState([]);
-  const [trayWaterGlasses, setTrayWaterGlasses] = useState(1);
+  const [mealType, setMealType] = useState(initialDraft.mealType || "Lunch");
+  const [mealTray, setMealTray] = useState(
+    Array.isArray(initialDraft.mealTray) ? initialDraft.mealTray : []
+  );
+  const [trayWaterGlasses, setTrayWaterGlasses] = useState(
+    typeof initialDraft.trayWaterGlasses === "number"
+      ? initialDraft.trayWaterGlasses
+      : 1
+  );
   const [submitting, setSubmitting] = useState(false);
 
-  // Filter local hyper-specific database
-  const filteredLocalFoods = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return UNIVERSAL_FOODS.filter((item) => {
-      const matchCat =
-        selectedCategory === "All" || item.category === selectedCategory;
-      const matchQuery =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        (item.tags && item.tags.toLowerCase().includes(q)) ||
-        item.category.toLowerCase().includes(q);
-      return matchCat && matchQuery;
-    });
-  }, [selectedCategory, searchQuery]);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          studioMode,
+          selectedCategory,
+          searchQuery,
+          dishName,
+          dishIngSearch,
+          dishIngredients,
+          cookingMethodId,
+          mealType,
+          mealTray,
+          trayWaterGlasses,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftKey,
+    studioMode,
+    selectedCategory,
+    searchQuery,
+    dishName,
+    dishIngSearch,
+    dishIngredients,
+    cookingMethodId,
+    mealType,
+    mealTray,
+    trayWaterGlasses,
+  ]);
 
-  // Filter ingredients for Custom Dish Builder
+  // Filter & rank local/spice/veggie database with mistype tolerance
+  const filteredLocalFoods = useMemo(() => {
+    const q = searchQuery.trim();
+    const catMatches = combinedFoods.filter(
+      (item) => selectedCategory === "All" || item.category === selectedCategory
+    );
+    if (!q) return catMatches;
+
+    return catMatches
+      .map((item) => ({ item, score: fuzzyScoreFood(item, q) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item);
+  }, [combinedFoods, selectedCategory, searchQuery]);
+
+  // Filter & rank ingredients for Custom Dish Builder with mistype tolerance
   const builderIngredientList = useMemo(() => {
-    const q = dishIngSearch.trim().toLowerCase();
-    return UNIVERSAL_FOODS.filter((item) => {
-      const isIngredientFriendly =
+    const q = dishIngSearch.trim();
+    const basePool = combinedFoods.filter(
+      (item) =>
         item.category === "Solo Ingredients" ||
         item.category === "Vegetables & Fruits" ||
         item.category === "Protein & Dairy" ||
-        item.category === "Rice, Roti & Dal";
-      if (!q) return isIngredientFriendly;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        (item.tags && item.tags.toLowerCase().includes(q))
-      );
-    }).slice(0, 24);
-  }, [dishIngSearch]);
+        item.category === "Rice, Roti & Dal"
+    );
 
-  // Live Global Open Food Facts Search
+    if (!q) return basePool.slice(0, 32);
+
+    return basePool
+      .map((item) => ({ item, score: fuzzyScoreFood(item, q) }))
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((entry) => entry.item)
+      .slice(0, 32);
+  }, [combinedFoods, dishIngSearch]);
+
+  // Clear stale global results immediately when typing a new query
+  const handleBrowseSearchInput = (e) => {
+    const nextVal = e.target.value;
+    setSearchQuery(nextVal);
+    if (globalResults.length > 0) {
+      setGlobalResults([]);
+      setGlobalSearchedTerm("");
+    }
+  };
+
+  // Clear stale builder global results immediately when typing a new ingredient query
+  const handleBuilderSearchInput = (e) => {
+    const nextVal = e.target.value;
+    setDishIngSearch(nextVal);
+    if (builderGlobalResults.length > 0) {
+      setBuilderGlobalResults([]);
+    }
+  };
+
+  // Live Global Open Food Facts Search (Browse mode) - clears old results immediately
   const handleGlobalSearch = async (e) => {
     if (e) e.preventDefault();
     const q = searchQuery.trim();
     if (q.length < 2) return;
-    setSearchingGlobal(true);
+
+    setGlobalResults([]);
     setGlobalSearchedTerm(q);
+    setSearchingGlobal(true);
+
     try {
-      const results = await searchGlobalFoods(q, 14);
-      setGlobalResults(results);
+      const results = await searchGlobalFoods(q, 16);
+      setGlobalResults(results || []);
+    } catch {
+      setGlobalResults([]);
     } finally {
       setSearchingGlobal(false);
+    }
+  };
+
+  // Live Global Search directly inside Custom Dish Builder - clears old results immediately
+  const handleBuilderGlobalSearch = async (e) => {
+    if (e) e.preventDefault();
+    const q = dishIngSearch.trim();
+    if (q.length < 2) return;
+
+    setBuilderGlobalResults([]);
+    setSearchingBuilderGlobal(true);
+
+    try {
+      const results = await searchGlobalFoods(q, 14);
+      setBuilderGlobalResults(results || []);
+    } catch {
+      setBuilderGlobalResults([]);
+    } finally {
+      setSearchingBuilderGlobal(false);
     }
   };
 
@@ -272,6 +613,11 @@ export default function MealLoggerStudio({
 
       setMealTray([]);
       setTrayWaterGlasses(0);
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        // Ignore storage error
+      }
       if (onSubmitted) await onSubmitted();
     } catch (err) {
       alert("Failed to submit meal: " + err.message);
@@ -283,16 +629,20 @@ export default function MealLoggerStudio({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* LEFT 8 COLUMNS: UNIVERSAL FOOD SEARCH OR CUSTOM DISH BUILDER */}
-      <div className={`lg:col-span-8 rounded-3xl border p-5 sm:p-6 ${theme.cardBg}`}>
+      <div
+        className={`lg:col-span-8 rounded-3xl border p-5 sm:p-6 ${theme.cardBg}`}
+      >
         {/* Top Mode Switcher */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
-            <h2 className={`text-xl sm:text-2xl font-extrabold ${theme.textPrimary}`}>
+            <h2
+              className={`text-xl sm:text-2xl font-extrabold ${theme.textPrimary}`}
+            >
               Universal Food & Custom Dish Studio
             </h2>
             <p className={`text-xs mt-0.5 ${theme.textSecondary}`}>
-              Pick exact variants (Steamed Paneer Momos, Steamed Rice), search millions of global
-              foods, or build any custom curry from solo ingredients.
+              Pick exact variants, search global foods even with typos, or build
+              custom dishes with vegetables & spices.
             </p>
           </div>
 
@@ -330,16 +680,19 @@ export default function MealLoggerStudio({
         {studioMode === "browse" && (
           <div className="space-y-4">
             {/* Search Bar + Live Global Lookup Button */}
-            <form onSubmit={handleGlobalSearch} className="flex flex-col sm:flex-row gap-2">
+            <form
+              onSubmit={handleGlobalSearch}
+              className="flex flex-col sm:flex-row gap-2"
+            >
               <div className="relative flex-1">
                 <Search
                   className={`w-4 h-4 absolute left-3.5 top-3.5 ${theme.textSecondary}`}
                 />
                 <input
                   type="text"
-                  placeholder="Try: Paneer Momos, Steamed Rice, Soya Chunks, Carrot, Maggi, Amul..."
+                  placeholder="Try: thupka, brger, momos, cabbage, hyacinth beans, haldi..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={handleBrowseSearchInput}
                   className={`w-full rounded-xl border pl-10 pr-4 py-3 text-sm focus:outline-none focus:border-emerald-400 ${theme.inputBg}`}
                 />
               </div>
@@ -379,17 +732,28 @@ export default function MealLoggerStudio({
               ))}
             </div>
 
-            {/* Global Database Results (if user ran a global search) */}
+            {/* Global Database Results */}
+            {searchingGlobal && (
+              <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 p-4 flex items-center gap-2 text-xs font-bold text-sky-300">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Searching global dishes & nutrition database for "{searchQuery.trim()}"...
+              </div>
+            )}
+
             {globalResults.length > 0 && (
               <div className="rounded-2xl border border-sky-400/35 bg-sky-500/10 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-extrabold text-sky-300 flex items-center gap-1.5">
                     <Globe className="w-4 h-4" />
-                    Global Database Results for "{globalSearchedTerm}" ({globalResults.length})
+                    Global Database Results for "{globalSearchedTerm}" (
+                    {globalResults.length})
                   </p>
                   <button
                     type="button"
-                    onClick={() => setGlobalResults([])}
+                    onClick={() => {
+                      setGlobalResults([]);
+                      setGlobalSearchedTerm("");
+                    }}
                     className="text-[11px] text-slate-300 hover:text-white cursor-pointer"
                   >
                     Clear
@@ -410,7 +774,9 @@ export default function MealLoggerStudio({
                           </p>
                           <p className="text-[11px] text-slate-300">
                             {food.calories} kcal / {food.unit} •{" "}
-                            <span className="text-emerald-400">{food.protein}g P</span>
+                            <span className="text-emerald-400">
+                              {food.protein}g P
+                            </span>
                           </p>
                         </div>
                         {inTray ? (
@@ -466,10 +832,14 @@ export default function MealLoggerStudio({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setStudioMode("builder")}
+                      onClick={() => {
+                        setDishIngSearch(searchQuery);
+                        setBuilderGlobalResults([]);
+                        setStudioMode("builder");
+                      }}
                       className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold cursor-pointer"
                     >
-                      Build Custom Dish from Solo Ingredients
+                      Build Custom Dish from Ingredients
                     </button>
                   </div>
                 </div>
@@ -486,15 +856,21 @@ export default function MealLoggerStudio({
                       }`}
                     >
                       <div className="min-w-0">
-                        <span className={`text-[10px] font-semibold ${theme.accentText}`}>
+                        <span
+                          className={`text-[10px] font-semibold ${theme.accentText}`}
+                        >
                           {food.category}
                         </span>
-                        <p className={`text-sm font-bold truncate ${theme.textPrimary}`}>
+                        <p
+                          className={`text-sm font-bold truncate ${theme.textPrimary}`}
+                        >
                           {food.name}
                         </p>
                         <p className={`text-xs ${theme.textSecondary}`}>
                           {food.calories} kcal / {food.unit} •{" "}
-                          <span className={theme.secondaryText}>{food.protein}g P</span>
+                          <span className={theme.secondaryText}>
+                            {food.protein}g P
+                          </span>
                         </p>
                       </div>
 
@@ -592,10 +968,10 @@ export default function MealLoggerStudio({
               <p className="text-xs text-emerald-200 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                 <span>
-                  <strong>Example:</strong> Ate Steamed Rice with Soya Chunks & Carrot Curry? Pick{" "}
-                  <strong>Soya Chunks</strong> + <strong>Carrot</strong> +{" "}
-                  <strong>Home Curry</strong> below — AROVION auto-calculates the exact calories &
-                  protein!
+                  <strong>Tip:</strong> Search veggies, spices, or global items
+                  (even with typos like <em>cabage</em>, <em>hyacinth</em>,{" "}
+                  <em>haldi</em>, or <em>jeera</em>) and pick them to
+                  auto-calculate calories & protein.
                 </span>
               </p>
             </div>
@@ -603,12 +979,14 @@ export default function MealLoggerStudio({
             {/* Dish Name + Cooking Style */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className={`text-xs font-bold block mb-1.5 ${theme.textSecondary}`}>
+                <label
+                  className={`text-xs font-bold block mb-1.5 ${theme.textSecondary}`}
+                >
                   Dish Name (Optional)
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g., Soya Chunks & Carrot Curry"
+                  placeholder="e.g., Cabbage & Hyacinth Beans Sabzi"
                   value={dishName}
                   onChange={(e) => setDishName(e.target.value)}
                   className={`w-full rounded-xl border px-3.5 py-2.5 text-sm ${theme.inputBg}`}
@@ -616,7 +994,9 @@ export default function MealLoggerStudio({
               </div>
 
               <div>
-                <label className={`text-xs font-bold block mb-1.5 ${theme.textSecondary}`}>
+                <label
+                  className={`text-xs font-bold block mb-1.5 ${theme.textSecondary}`}
+                >
                   Cooking Style / Oil Modifier
                 </label>
                 <select
@@ -626,7 +1006,8 @@ export default function MealLoggerStudio({
                 >
                   {COOKING_METHODS.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.label} ({m.extraCal > 0 ? `+${m.extraCal} kcal` : "0 extra kcal"})
+                      {m.label} (
+                      {m.extraCal > 0 ? `+${m.extraCal} kcal` : "0 extra kcal"})
                     </option>
                   ))}
                 </select>
@@ -635,9 +1016,13 @@ export default function MealLoggerStudio({
 
             {/* Selected Solo Ingredients in This Dish */}
             {dishIngredients.length > 0 && (
-              <div className={`rounded-2xl border p-4 space-y-2.5 ${theme.subCardBg}`}>
+              <div
+                className={`rounded-2xl border p-4 space-y-2.5 ${theme.subCardBg}`}
+              >
                 <div className="flex items-center justify-between">
-                  <span className={`text-xs font-extrabold ${theme.accentText}`}>
+                  <span
+                    className={`text-xs font-extrabold ${theme.accentText}`}
+                  >
                     Ingredients in Your Dish ({dishIngredients.length})
                   </span>
                   <span className="text-xs font-extrabold text-emerald-400 flex items-center gap-1">
@@ -694,25 +1079,89 @@ export default function MealLoggerStudio({
                   className={`w-full py-3 rounded-xl bg-gradient-to-r ${theme.accentGradient} font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-lg`}
                 >
                   <Plus className="w-4 h-4" />
-                  Add Built Dish to Meal Tray ({dishTotals.calories} kcal • {dishTotals.protein}g P)
+                  Add Built Dish to Meal Tray ({dishTotals.calories} kcal •{" "}
+                  {dishTotals.protein}g P)
                 </button>
               </div>
             )}
 
-            {/* Search Solo Ingredients to Add */}
+            {/* Search Solo Ingredients + Global DB */}
             <div>
-              <div className="relative mb-3">
-                <Search
-                  className={`w-4 h-4 absolute left-3.5 top-3 ${theme.textSecondary}`}
-                />
-                <input
-                  type="text"
-                  placeholder="Search solo ingredients: Soya Chunks, Carrot, Paneer, Potato, Oil, Rice, Peas..."
-                  value={dishIngSearch}
-                  onChange={(e) => setDishIngSearch(e.target.value)}
-                  className={`w-full rounded-xl border pl-10 pr-4 py-2.5 text-xs ${theme.inputBg}`}
-                />
-              </div>
+              <form
+                onSubmit={handleBuilderGlobalSearch}
+                className="flex flex-col sm:flex-row gap-2 mb-3"
+              >
+                <div className="relative flex-1">
+                  <Search
+                    className={`w-4 h-4 absolute left-3.5 top-3 ${theme.textSecondary}`}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Search ingredients & spices: cabbage, hyacinth beans, haldi, jeera, dhaniya..."
+                    value={dishIngSearch}
+                    onChange={handleBuilderSearchInput}
+                    className={`w-full rounded-xl border pl-10 pr-4 py-2.5 text-xs ${theme.inputBg}`}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={
+                    searchingBuilderGlobal || dishIngSearch.trim().length < 2
+                  }
+                  className="px-3.5 py-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+                >
+                  {searchingBuilderGlobal ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="w-3.5 h-3.5" />
+                  )}
+                  Global Ingredient
+                </button>
+              </form>
+
+              {searchingBuilderGlobal && (
+                <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 p-2.5 mb-3 flex items-center gap-2 text-[11px] font-bold text-sky-300">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Searching global ingredients for "{dishIngSearch.trim()}"...
+                </div>
+              )}
+
+              {builderGlobalResults.length > 0 && (
+                <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 p-3 mb-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-sky-300">
+                    <span>Global Ingredients ({builderGlobalResults.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => setBuilderGlobalResults([])}
+                      className="text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                    {builderGlobalResults.map((ing) => (
+                      <button
+                        key={ing.id}
+                        type="button"
+                        onClick={() => addIngredientToDish(ing)}
+                        className="rounded-xl border border-sky-400/25 bg-slate-950/80 p-2.5 text-left flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">
+                            {ing.name}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {ing.calories} kcal / {ing.unit} • {ing.protein}g P
+                          </p>
+                        </div>
+                        <span className="px-2 py-1 rounded-lg bg-sky-500/20 text-sky-300 text-[11px] font-bold shrink-0">
+                          + Pick
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
                 {builderIngredientList.map((ing) => (
@@ -723,7 +1172,9 @@ export default function MealLoggerStudio({
                     className={`rounded-xl border p-3 text-left flex items-center justify-between gap-2 hover:border-emerald-400/60 transition cursor-pointer ${theme.subCardBg}`}
                   >
                     <div className="min-w-0">
-                      <p className={`text-xs font-bold truncate ${theme.textPrimary}`}>
+                      <p
+                        className={`text-xs font-bold truncate ${theme.textPrimary}`}
+                      >
                         {ing.name}
                       </p>
                       <p className={`text-[11px] ${theme.textSecondary}`}>
@@ -749,7 +1200,9 @@ export default function MealLoggerStudio({
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <ShoppingBag className={`w-5 h-5 ${theme.accentText}`} />
-              <h3 className={`text-lg font-bold ${theme.textPrimary}`}>Your Meal Tray</h3>
+              <h3 className={`text-lg font-bold ${theme.textPrimary}`}>
+                Your Meal Tray
+              </h3>
             </div>
             {mealTray.length > 0 && (
               <button
@@ -787,9 +1240,12 @@ export default function MealLoggerStudio({
               <div
                 className={`text-center py-6 border border-dashed rounded-2xl ${theme.subCardBg}`}
               >
-                <p className={`text-xs px-3 leading-relaxed ${theme.textSecondary}`}>
-                  Your plate is empty. Add specific items (e.g., <strong>6x Paneer Momos (Steamed)</strong>{" "}
-                  or <strong>1x Steamed Rice + Custom Soya Carrot Curry</strong>).
+                <p
+                  className={`text-xs px-3 leading-relaxed ${theme.textSecondary}`}
+                >
+                  Your plate is empty. Add specific items (e.g.,{" "}
+                  <strong>6x Paneer Momos (Steamed)</strong> or{" "}
+                  <strong>1x Steamed Rice + Custom Soya Carrot Curry</strong>).
                 </p>
               </div>
             ) : (
@@ -799,7 +1255,9 @@ export default function MealLoggerStudio({
                   className={`border rounded-xl p-3 flex items-center justify-between gap-2 ${theme.subCardBg}`}
                 >
                   <div className="min-w-0">
-                    <p className={`text-xs font-bold truncate ${theme.textPrimary}`}>
+                    <p
+                      className={`text-xs font-bold truncate ${theme.textPrimary}`}
+                    >
                       {item.qty}x {item.name}
                     </p>
                     <p className={`text-[11px] ${theme.accentText}`}>
@@ -866,13 +1324,17 @@ export default function MealLoggerStudio({
         {/* Totals & Submit */}
         <div className="border-t border-white/10 pt-4">
           <div className="flex justify-between items-center mb-1">
-            <span className={`text-xs ${theme.textSecondary}`}>Total Calories:</span>
+            <span className={`text-xs ${theme.textSecondary}`}>
+              Total Calories:
+            </span>
             <span className={`text-xl font-extrabold ${theme.accentText}`}>
               {trayTotalCalories} kcal
             </span>
           </div>
           <div className="flex justify-between items-center mb-4">
-            <span className={`text-xs ${theme.textSecondary}`}>Total Protein:</span>
+            <span className={`text-xs ${theme.textSecondary}`}>
+              Total Protein:
+            </span>
             <span className={`text-sm font-bold ${theme.secondaryText}`}>
               {trayTotalProtein}g
             </span>

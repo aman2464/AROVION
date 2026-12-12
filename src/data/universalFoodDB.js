@@ -26,17 +26,32 @@ function f(id, name, category, unit, calories, protein, carbs = 0, fat = 0, tags
 }
 
 export const UNIVERSAL_FOODS = [
-  // ================= MOMOS & STREET FOOD (HYPER-SPECIFIC) =================
-  f("momo_veg_steam", "Veg Momos (Steamed)", "Momos & Street Food", "1 pc", 35, 1.2, 5.5, 0.8, "momo dumpling"),
-  f("momo_paneer_steam", "Paneer Momos (Steamed)", "Momos & Street Food", "1 pc", 52, 2.8, 5.2, 2.2, "momo cottage cheese"),
-  f("momo_chk_steam", "Chicken Momos (Steamed)", "Momos & Street Food", "1 pc", 48, 3.6, 4.8, 1.4, "momo nonveg"),
-  f("momo_soya_steam", "Soya Momos (Steamed)", "Momos & Street Food", "1 pc", 42, 3.0, 5.4, 0.9, "momo"),
-  f("momo_veg_fried", "Veg Momos (Deep Fried)", "Momos & Street Food", "1 pc", 65, 1.2, 6.8, 3.6, "momo"),
-  f("momo_paneer_fried", "Paneer Momos (Deep Fried)", "Momos & Street Food", "1 pc", 82, 2.8, 6.5, 5.0, "momo"),
-  f("momo_paneer_tandoori", "Tandoori Paneer Momos", "Momos & Street Food", "1 pc", 75, 3.2, 6.2, 4.1, "momo"),
-  f("momo_chk_tandoori", "Tandoori Chicken Momos", "Momos & Street Food", "1 pc", 72, 4.0, 5.8, 3.5, "momo"),
-  f("momo_kurkure", "Kurkure Momos (Veg / Paneer)", "Momos & Street Food", "1 pc", 95, 2.5, 8.5, 5.5, "momo crispy"),
-  f("momo_chutney", "Red Momos Chutney / Mayo", "Momos & Street Food", "1 tbsp", 35, 0.3, 2.5, 2.5, "sauce"),
+  // ================= MOMOS, THUPKA, BURGERS & STREET FOOD =================
+  f("momo_veg_steam", "Veg Momos (Steamed)", "Momos & Street Food", "1 pc", 35, 1.2, 5.5, 0.8, "momo momos dumpling"),
+  f("momo_paneer_steam", "Paneer Momos (Steamed)", "Momos & Street Food", "1 pc", 52, 2.8, 5.2, 2.2, "momo momos cottage cheese"),
+  f("momo_chk_steam", "Chicken Momos (Steamed)", "Momos & Street Food", "1 pc", 48, 3.6, 4.8, 1.4, "momo momos nonveg"),
+  f("momo_soya_steam", "Soya Momos (Steamed)", "Momos & Street Food", "1 pc", 42, 3.0, 5.4, 0.9, "momo momos"),
+  f("momo_veg_fried", "Veg Momos (Deep Fried)", "Momos & Street Food", "1 pc", 65, 1.2, 6.8, 3.6, "momo momos"),
+  f("momo_paneer_fried", "Paneer Momos (Deep Fried)", "Momos & Street Food", "1 pc", 82, 2.8, 6.5, 5.0, "momo momos"),
+  f("momo_paneer_tandoori", "Tandoori Paneer Momos", "Momos & Street Food", "1 pc", 75, 3.2, 6.2, 4.1, "momo momos"),
+  f("momo_chk_tandoori", "Tandoori Chicken Momos", "Momos & Street Food", "1 pc", 72, 4.0, 5.8, 3.5, "momo momos"),
+  f("momo_kurkure", "Kurkure Momos (Veg / Paneer)", "Momos & Street Food", "1 pc", 95, 2.5, 8.5, 5.5, "momo momos crispy"),
+  f("momo_afghani", "Afghani Malai Momos", "Momos & Street Food", "1 pc", 70, 2.3, 5.8, 4.0, "momo momos malai creamy"),
+  f("momo_chutney", "Red Momos Chutney / Mayo", "Momos & Street Food", "1 tbsp", 35, 0.3, 2.5, 2.5, "sauce momo momos"),
+
+  f("thupka_veg", "Veg Thupka / Thukpa (Noodle Soup)", "Momos & Street Food", "1 bowl (320g)", 245, 8.5, 38, 6.2, "thupka thukpa soup noodles tibetan nepali"),
+  f("thupka_chicken", "Chicken Thupka / Thukpa (Noodle Soup)", "Momos & Street Food", "1 bowl (340g)", 310, 21, 36.5, 8, "thupka thukpa soup noodles chicken"),
+  f("thupka_egg", "Egg Thupka / Thukpa (Spicy Noodle Broth)", "Momos & Street Food", "1 bowl (330g)", 280, 14.5, 35, 8.5, "thupka thukpa soup noodles egg"),
+  f("thupka_paneer", "Paneer Thupka / Thukpa", "Momos & Street Food", "1 bowl (340g)", 335, 15, 36, 13.5, "thupka thukpa soup noodles paneer"),
+  f("thupka_spicy", "Spicy Schezwan Thupka / Thukpa", "Momos & Street Food", "1 bowl (320g)", 270, 9.5, 39, 8, "thupka thukpa soup noodles spicy"),
+
+  f("burger_veg", "Aloo Tikki Veg Burger", "Momos & Street Food", "1 pc", 340, 8, 44, 14, "burger brger fast food"),
+  f("burger_veg_cheese", "Veg Cheese Burger", "Momos & Street Food", "1 pc", 395, 12, 43, 19, "burger brger cheese"),
+  f("burger_paneer", "Crispy Paneer Burger", "Momos & Street Food", "1 pc", 430, 15.5, 44, 21, "burger brger paneer"),
+  f("burger_chk_grilled", "Grilled Chicken Burger", "Momos & Street Food", "1 pc", 365, 26, 36, 12, "burger brger chicken"),
+  f("burger_chk_crispy", "Crispy Fried Chicken Burger", "Momos & Street Food", "1 pc", 465, 22, 42, 22.5, "burger brger chicken"),
+  f("burger_double", "Double Patty Cheese Burger", "Momos & Street Food", "1 pc", 560, 28, 44, 30, "burger brger double"),
+
   f("samosa_aloo", "Aloo Samosa (Fried)", "Momos & Street Food", "1 pc", 260, 4.5, 32, 13, "snack"),
   f("kachori", "Dal / Aloo Kachori", "Momos & Street Food", "1 pc", 240, 5, 28, 12, "snack"),
   f("golgappa", "Pani Puri / Golgappa", "Momos & Street Food", "6 pcs", 180, 3.5, 28, 6, "chaat"),
@@ -49,7 +64,6 @@ export const UNIVERSAL_FOODS = [
   f("egg_roll", "Double Egg Kathi Roll", "Momos & Street Food", "1 roll", 420, 16, 44, 20, "roll"),
   f("paneer_roll", "Paneer Tikka Roll", "Momos & Street Food", "1 roll", 450, 18, 46, 21, "roll"),
   f("maggi_plain", "Plain Maggi Noodles (1 pack)", "Momos & Street Food", "1 bowl", 310, 7, 44, 11, "noodles"),
-  f("burger_veg", "Aloo Tikki Veg Burger", "Momos & Street Food", "1 pc", 340, 8, 44, 14, "fast food"),
   f("pizza_slice", "Cheese Pizza (Regular Slice)", "Momos & Street Food", "1 slice", 245, 9, 28, 10, "fast food"),
 
   // ================= RICE, ROTI & DAL =================
@@ -80,6 +94,8 @@ export const UNIVERSAL_FOODS = [
   // ================= CURRIES & SABZI =================
   f("soya_curry", "Soya Chunks Curry (Home Style)", "Curries & Sabzi", "1 bowl", 215, 22, 18, 6, "nutrela soy"),
   f("soya_carrot_curry", "Soya Chunks & Carrot Veg Curry", "Curries & Sabzi", "1 bowl", 235, 22.5, 23, 6, "nutrela gajar"),
+  f("cabbage_sabzi", "Cabbage & Peas Sabzi (Patta Gobhi)", "Curries & Sabzi", "1 bowl", 135, 4.2, 16, 5.5, "cabbage cabage patta gobhi"),
+  f("hyacinth_beans_sabzi", "Hyacinth Beans Sabzi (Sem / Lablab)", "Curries & Sabzi", "1 bowl", 155, 6.5, 20, 5, "hyacinth beans sem lablab phali"),
   f("paneer_bhurji", "Paneer Bhurji", "Curries & Sabzi", "1 bowl", 295, 18, 8, 21, "cottage cheese"),
   f("shahi_paneer", "Shahi / Butter Paneer", "Curries & Sabzi", "1 bowl", 380, 15, 16, 28, "cottage cheese"),
   f("palak_paneer", "Palak Paneer", "Curries & Sabzi", "1 bowl", 280, 15, 12, 19, "spinach"),
@@ -90,7 +106,7 @@ export const UNIVERSAL_FOODS = [
   f("chk_curry", "Home-Style Chicken Curry", "Curries & Sabzi", "1 bowl", 285, 28, 8, 15, "nonveg"),
   f("egg_curry", "Egg Curry (2 Eggs)", "Curries & Sabzi", "1 bowl", 270, 14, 9, 19, "anda"),
 
-  // ================= SOLO INGREDIENTS (FOR CUSTOM DISH BUILDER) =================
+  // ================= SOLO INGREDIENTS & SPICES (FOR CUSTOM DISH BUILDER) =================
   f("ing_soya_dry", "Soya Chunks (Dry / Uncooked)", "Solo Ingredients", "50g", 172, 26, 16.5, 0.3, "nutrela"),
   f("ing_soya_boiled", "Soya Chunks (Boiled & Squeezed)", "Solo Ingredients", "100g", 115, 17, 11, 0.2, "nutrela"),
   f("ing_paneer_raw", "Fresh Paneer (Cottage Cheese)", "Solo Ingredients", "100g", 265, 18.3, 3.5, 20, "dairy"),
@@ -105,8 +121,22 @@ export const UNIVERSAL_FOODS = [
   f("ing_peanuts", "Roasted Peanuts (Moongfali)", "Solo Ingredients", "30g", 170, 7.5, 5, 14, "nuts"),
   f("ing_sugar", "Sugar / Jaggery (Gud)", "Solo Ingredients", "1 tsp", 20, 0, 5, 0, "sweet"),
   f("ing_honey", "Raw Honey", "Solo Ingredients", "1 tbsp", 64, 0, 17, 0, "sweet"),
+  f("spice_turmeric", "Turmeric Powder (Haldi)", "Solo Ingredients", "1 tsp (3g)", 10, 0.3, 2.0, 0.2, "spice haldi turmeric masala"),
+  f("spice_cumin", "Cumin Seeds / Powder (Jeera)", "Solo Ingredients", "1 tsp (3g)", 11, 0.5, 1.3, 0.7, "spice jeera zeera cumin"),
+  f("spice_coriander", "Coriander Powder (Dhaniya)", "Solo Ingredients", "1 tsp (3g)", 9, 0.4, 1.6, 0.5, "spice dhaniya coriander"),
+  f("spice_garam_masala", "Garam Masala", "Solo Ingredients", "1 tsp (3g)", 11, 0.4, 1.5, 0.5, "spice garam masala blend"),
+  f("spice_red_chilli", "Red Chilli Powder (Lal Mirch)", "Solo Ingredients", "1 tsp (3g)", 9, 0.4, 1.5, 0.4, "spice chilli chili mirch"),
+  f("spice_black_pepper", "Black Pepper (Kali Mirch)", "Solo Ingredients", "1 tsp (2.5g)", 6, 0.3, 1.6, 0.1, "spice pepper kali mirch"),
+  f("spice_mustard", "Mustard Seeds (Rai / Sarson)", "Solo Ingredients", "1 tsp (4g)", 20, 1.0, 1.1, 1.4, "spice mustard rai sarson"),
+  f("spice_fenugreek", "Fenugreek / Kasuri Methi", "Solo Ingredients", "1 tsp (3g)", 10, 0.7, 1.7, 0.2, "spice fenugreek methi kasuri"),
+  f("spice_cinnamon", "Cinnamon (Dalchini)", "Solo Ingredients", "1 tsp (2.5g)", 6, 0.1, 2.0, 0.0, "spice cinnamon dalchini"),
+  f("spice_cardamom", "Cardamom (Elaichi)", "Solo Ingredients", "1 tsp (2g)", 6, 0.2, 1.4, 0.1, "spice cardamom elaichi"),
+  f("spice_cloves", "Cloves (Laung)", "Solo Ingredients", "1 tsp (2g)", 6, 0.1, 1.3, 0.4, "spice cloves laung"),
+  f("spice_hing", "Asafoetida (Hing)", "Solo Ingredients", "1 pinch (0.5g)", 2, 0.0, 0.3, 0.0, "spice hing asafoetida"),
 
   // ================= VEGETABLES & FRUITS =================
+  f("veg_cabbage", "Cabbage (Patta Gobhi)", "Vegetables & Fruits", "100g", 25, 1.3, 5.8, 0.1, "cabbage cabage patta gobhi vegetable veggie"),
+  f("veg_hyacinth_beans", "Hyacinth Beans (Sem / Lablab Beans)", "Vegetables & Fruits", "100g", 52, 2.8, 10.2, 0.3, "hyacinth beans sem lablab phali vegetable veggie"),
   f("veg_carrot", "Carrot (Gajar)", "Vegetables & Fruits", "1 medium (60g)", 25, 0.6, 6, 0.1, "sabzi"),
   f("veg_potato", "Potato (Aloo - Boiled)", "Vegetables & Fruits", "1 medium (120g)", 105, 2.5, 24, 0.1, "sabzi"),
   f("veg_onion", "Onion (Pyaz)", "Vegetables & Fruits", "1 medium (80g)", 32, 0.9, 7.5, 0.1, "sabzi"),

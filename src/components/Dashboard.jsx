@@ -50,6 +50,17 @@ import {
   TrendingUp,
 } from "lucide-react";
 
+const VALID_TABS = new Set([
+  "overview",
+  "diet",
+  "log",
+  "exercise",
+  "calendar",
+  "friends",
+  "news",
+  "mental",
+]);
+
 function getTodayStr() {
   return getLocalTodayIso();
 }
@@ -80,6 +91,16 @@ function normalizeThemeId(id) {
   return APP_THEMES[id] ? id : "interstellar";
 }
 
+function readSavedTab(uid) {
+  const key = `arovion_active_tab_${uid || "guest"}`;
+  try {
+    const saved = sessionStorage.getItem(key);
+    return saved && VALID_TABS.has(saved) ? saved : "overview";
+  } catch {
+    return "overview";
+  }
+}
+
 export default function Dashboard({
   user,
   profile,
@@ -104,14 +125,25 @@ export default function Dashboard({
   const today = getTodayStr();
   const uid = user?.id || "guest";
   const waterStorageKey = `arovion_water_${uid}_${today}`;
+  const tabStorageKey = `arovion_active_tab_${uid}`;
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const [activeTab, setActiveTab] = useState(() => readSavedTab(uid));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeGalleryOpen, setThemeGalleryOpen] = useState(false);
   const [confirmEditOpen, setConfirmEditOpen] = useState(false);
   const [editGoalOpen, setEditGoalOpen] = useState(false);
   const [switchModalOpen, setSwitchModalOpen] = useState(false);
   const [chartMode, setChartMode] = useState("calories");
+
+  useEffect(() => {
+    try {
+      if (VALID_TABS.has(activeTab)) {
+        sessionStorage.setItem(tabStorageKey, activeTab);
+      }
+    } catch {
+      // Ignore storage error
+    }
+  }, [activeTab, tabStorageKey]);
 
   const [deviceAccounts, setDeviceAccounts] = useState(() =>
     getDeviceAccounts()

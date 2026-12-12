@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
 import { supabase } from "./supabaseClient";
 import { APP_THEMES } from "./data/themes";
@@ -55,6 +55,8 @@ export default function App() {
   const [sessionUser, setSessionUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
+
+  const activeUserIdRef = useRef(null);
 
   const [themeGalleryOpen, setThemeGalleryOpen] = useState(false);
   const [petModalOpen, setPetModalOpen] = useState(false);
@@ -297,23 +299,46 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
 
-    const applyUserSession = async (sess) => {
+    const applyUserSession = async (sess, eventName = "") => {
       if (!mounted) return;
       const u = sess?.user || null;
+      const nextUid = u?.id || null;
+      const prevUid = activeUserIdRef.current;
+
+      // Silent token refresh on tab switch: update session token without resetting UI/drafts
+      if (nextUid && prevUid === nextUid && eventName === "TOKEN_REFRESHED") {
+        setSessionUser(u);
+        if (sess?.access_token && sess?.refresh_token) {
+          saveDeviceAccount({
+            id: nextUid,
+            email: u?.email || "",
+            full_name: u?.user_metadata?.full_name || "AROVION Member",
+            avatar_url: null,
+            access_token: sess.access_token,
+            refresh_token: sess.refresh_token,
+          });
+        }
+        return;
+      }
+
+      activeUserIdRef.current = nextUid;
       setSessionUser(u);
 
-      const userPet = readPetForUser(u?.id);
-      setSelectedPetId(userPet.id);
-      setPetName(userPet.name);
+      if (nextUid) {
+        const isSameUser = prevUid === nextUid;
+        if (!isSameUser) {
+          const userPet = readPetForUser(nextUid);
+          setSelectedPetId(userPet.id);
+          setPetName(userPet.name);
+          setProfileLoaded(false);
+        }
 
-      if (u?.id) {
-        setProfileLoaded(false);
         try {
           await Promise.all([
-            loadUserProfile(u.id, sess),
-            refreshLogs(u.id),
-            loadPendingRequests(u.id),
-            loadUnreadMessages(u.id),
+            loadUserProfile(nextUid, sess),
+            refreshLogs(nextUid),
+            loadPendingRequests(nextUid),
+            loadUnreadMessages(nextUid),
           ]);
         } catch (err) {
           console.error("Session init error:", err);
@@ -333,12 +358,12 @@ export default function App() {
     };
 
     supabase.auth.getSession().then(({ data }) => {
-      applyUserSession(data?.session || null);
+      applyUserSession(data?.session || null, "INITIAL");
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, sess) => {
-        applyUserSession(sess || null);
+      (event, sess) => {
+        applyUserSession(sess || null, event);
       }
     );
 
@@ -651,6 +676,7 @@ export default function App() {
   const handleLogout = async () => {
     soundEngine.stop();
     setMusicOn(false);
+    activeUserIdRef.current = null;
     try {
       await supabase.auth.signOut({ scope: "local" });
     } catch (err) {
