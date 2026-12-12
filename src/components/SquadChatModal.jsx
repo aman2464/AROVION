@@ -34,14 +34,71 @@ const QUICK_EMOJIS = [
   "🤩", "😅", "🤯", "💯", "🏆", "⚡", "🧘", "🫶",
 ];
 
-function formatMsgTime(iso) {
+function getLocalDayKey(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+  const d = String(dateObj.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateDivider(iso) {
   if (!iso) return "";
   try {
-    return new Date(iso).toLocaleTimeString([], {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return "";
+
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+
+    const msgKey = getLocalDayKey(dt);
+    const todayKey = getLocalDayKey(now);
+    const yesterdayKey = getLocalDayKey(yesterday);
+
+    if (msgKey === todayKey) return "Today";
+    if (msgKey === yesterdayKey) return "Yesterday";
+
+    const sameYear = dt.getFullYear() === now.getFullYear();
+    return dt.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+      ...(sameYear ? {} : { year: "numeric" }),
+    });
+  } catch {
+    return "";
+  }
+}
+
+function formatMsgDateTime(iso) {
+  if (!iso) return "";
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return "";
+
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+
+    const msgKey = getLocalDayKey(dt);
+    const todayKey = getLocalDayKey(now);
+    const yesterdayKey = getLocalDayKey(yesterday);
+
+    const timePart = dt.toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
       hour12: true,
     });
+
+    if (msgKey === todayKey) return `Today • ${timePart}`;
+    if (msgKey === yesterdayKey) return `Yesterday • ${timePart}`;
+
+    const datePart = dt.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+      ...(dt.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    });
+
+    return `${datePart} • ${timePart}`;
   } catch {
     return "";
   }
@@ -116,10 +173,10 @@ function SquadChatModalContent({
   const [profileConnection, setProfileConnection] = useState(null);
 
   // Lightbox Zoom State for ANY profile picture or group picture
-  const [zoomImage, setZoomImage] = useState(null); // { url, title, initial }
+  const [zoomImage, setZoomImage] = useState(null);
 
   // Group Photo Crop & Adjust Modal State
-  const [cropSession, setCropSession] = useState(null); // { rawUrl, target: 'create' | 'existing' }
+  const [cropSession, setCropSession] = useState(null);
   const [cropZoom, setCropZoom] = useState(1.1);
   const [cropPan, setCropPan] = useState({ x: 0, y: 0 });
   const [draggingCrop, setDraggingCrop] = useState(false);
@@ -1918,50 +1975,82 @@ function SquadChatModalContent({
                         Say hello or send a voice message to start!
                       </p>
                     ) : (
-                      messages.map((msg) => {
+                      messages.map((msg, idx) => {
                         const isMe = msg.sender_id === uid;
                         const sender = getSenderMember(msg.sender_id);
+
+                        const currentDateObj = msg.created_at
+                          ? new Date(msg.created_at)
+                          : null;
+                        const prevDateObj =
+                          idx > 0 && messages[idx - 1]?.created_at
+                            ? new Date(messages[idx - 1].created_at)
+                            : null;
+
+                        const currentDayKey =
+                          currentDateObj && !Number.isNaN(currentDateObj.getTime())
+                            ? getLocalDayKey(currentDateObj)
+                            : null;
+                        const prevDayKey =
+                          prevDateObj && !Number.isNaN(prevDateObj.getTime())
+                            ? getLocalDayKey(prevDateObj)
+                            : null;
+
+                        const showDateDivider =
+                          currentDayKey && currentDayKey !== prevDayKey;
+
                         return (
-                          <div
-                            key={msg.id}
-                            className={`flex flex-col ${
-                              isMe ? "items-end" : "items-start"
-                            }`}
-                          >
-                            {activeRoom.is_group && !isMe && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPersonProfile(sender)}
-                                className="text-[10px] font-bold text-slate-400 hover:text-emerald-300 mb-0.5 px-1 cursor-pointer"
-                              >
-                                {sender.full_name || "Friend"}
-                              </button>
+                          <div key={msg.id} className="space-y-2">
+                            {showDateDivider && (
+                              <div className="flex items-center gap-2.5 my-2">
+                                <div className="h-px bg-white/10 flex-1" />
+                                <span className="px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-white/10 text-[10px] font-bold text-slate-300">
+                                  {formatDateDivider(msg.created_at)}
+                                </span>
+                                <div className="h-px bg-white/10 flex-1" />
+                              </div>
                             )}
+
                             <div
-                              className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed ${
-                                isMe
-                                  ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-semibold"
-                                  : "bg-slate-800 text-slate-100 border border-white/10"
+                              className={`flex flex-col ${
+                                isMe ? "items-end" : "items-start"
                               }`}
                             >
-                              {msg.audio_data ? (
-                                <div className="flex flex-col gap-1">
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-1">
-                                    <Mic className="w-3 h-3" /> Voice Note
-                                  </span>
-                                  <audio
-                                    controls
-                                    src={msg.audio_data}
-                                    className="h-8 w-52 max-w-full"
-                                  />
-                                </div>
-                              ) : (
-                                msg.content
+                              {activeRoom.is_group && !isMe && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPersonProfile(sender)}
+                                  className="text-[10px] font-bold text-slate-400 hover:text-emerald-300 mb-0.5 px-1 cursor-pointer"
+                                >
+                                  {sender.full_name || "Friend"}
+                                </button>
                               )}
+                              <div
+                                className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed ${
+                                  isMe
+                                    ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-semibold"
+                                    : "bg-slate-800 text-slate-100 border border-white/10"
+                                }`}
+                              >
+                                {msg.audio_data ? (
+                                  <div className="flex flex-col gap-1">
+                                    <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-1">
+                                      <Mic className="w-3 h-3" /> Voice Note
+                                    </span>
+                                    <audio
+                                      controls
+                                      src={msg.audio_data}
+                                      className="h-8 w-52 max-w-full"
+                                    />
+                                  </div>
+                                ) : (
+                                  msg.content
+                                )}
+                              </div>
+                              <span className="text-[9px] text-slate-400 mt-0.5 px-1">
+                                {formatMsgDateTime(msg.created_at)}
+                              </span>
                             </div>
-                            <span className="text-[9px] text-slate-500 mt-0.5 px-1">
-                              {formatMsgTime(msg.created_at)}
-                            </span>
                           </div>
                         );
                       })
