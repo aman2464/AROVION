@@ -26,6 +26,10 @@ import {
   UserMinus,
   Settings,
   Move,
+  Reply,
+  Forward,
+  Copy,
+  CornerUpLeft,
 } from "lucide-react";
 
 const QUICK_EMOJIS = [
@@ -33,6 +37,9 @@ const QUICK_EMOJIS = [
   "💧", "🎉", "👏", "🙌", "❤️", "👍", "🙏", "😴",
   "🤩", "😅", "🤯", "💯", "🏆", "⚡", "🧘", "🫶",
 ];
+
+const REACTION_EMOJIS = ["👍", "❤️", "😂", "🔥", "👏", "😮"];
+const EDIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 function getLocalDayKey(dateObj) {
   const y = dateObj.getFullYear();
@@ -110,6 +117,25 @@ function formatDuration(sec) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function canEditMessage(msg, uid) {
+  if (!msg || !uid || msg.sender_id !== uid || msg.audio_data) return false;
+  if (!msg.created_at) return false;
+  const sentTime = new Date(msg.created_at).getTime();
+  if (Number.isNaN(sentTime)) return false;
+  return Date.now() - sentTime <= EDIT_WINDOW_MS;
+}
+
+function parseReactionMap(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const clean = {};
+  for (const [emoji, users] of Object.entries(raw)) {
+    if (Array.isArray(users) && users.length > 0) {
+      clean[emoji] = Array.from(new Set(users));
+    }
+  }
+  return clean;
+}
+
 function readRawImageDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -167,6 +193,18 @@ function SquadChatModalContent({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [showEmojis, setShowEmojis] = useState(false);
+
+  // Reply, Edit, Reaction, Copy & Forward States
+  const [replyToMsg, setReplyToMsg] = useState(null);
+  const [editingMsgId, setEditingMsgId] = useState(null);
+  const [editingText, setEditingText] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
+  const [localReactions, setLocalReactions] = useState({});
+  const [editedIds, setEditedIds] = useState({});
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
+  const [forwardMsgTarget, setForwardMsgTarget] = useState(null);
+  const [forwardingRoomId, setForwardingRoomId] = useState(null);
 
   // Full Profile Modal State (same as Leaderboard / Squad)
   const [profileModalTarget, setProfileModalTarget] = useState(null);
@@ -244,6 +282,9 @@ function SquadChatModalContent({
     setStartingDm(false);
     setShowEmojis(false);
     setGroupInfoOpen(false);
+    setReplyToMsg(null);
+    setEditingMsgId(null);
+    setReactionPickerMsgId(null);
     setEditingGroupName(room?.name || room?.displayName || "");
     setAddMemberIds([]);
     setActiveRoom(room);
@@ -354,7 +395,6 @@ function SquadChatModalContent({
         setFriends(friendProfiles);
         setRooms(enrichedRooms);
 
-        // Auto-open DM if launched from a specific friend's profile
         if (initialFriend?.id && !initialCreateGroup) {
           const existingDm = enrichedRooms.find(
             (r) =>
@@ -413,10 +453,25 @@ function SquadChatModalContent({
 
   const activeRoomId = activeRoom?.id;
 
-  // Load messages for active room + subscribe to new messages
+  // Load messages for active room + subscribe to new & updated messages
   useEffect(() => {
     if (!activeRoomId) return;
     let mounted = true;
+
+    const hydrateMetadata = (rows) => {
+      const nextReactions = {};
+      const nextEdited = {};
+      for (const r of rows || []) {
+        if (r.reactions && typeof r.reactions === "object") {
+          nextReactions[r.id] = parseReactionMap(r.reactions);
+        }
+        if (r.edited_at || r.is_edited) {
+          nextEdited[r.id] = true;
+        }
+      }
+      setLocalReactions((prev) => ({ ...prev, ...nextReactions }));
+      setEditedIds((prev) => ({ ...prev, ...nextEdited }));
+    };
 
     const loadMessages = async () => {
       const { data } = await supabase
@@ -427,7 +482,9 @@ function SquadChatModalContent({
         .limit(100);
 
       if (mounted) {
-        setMessages(data || []);
+        const list = data || [];
+        setMessages(list);
+        hydrateMetadata(list);
         if (onMessagesRead) onMessagesRead();
       }
     };
@@ -450,7 +507,24 @@ function SquadChatModalContent({
             if (prev.some((m) => m.id === payload.new.id)) return prev;
             return [...prev, payload.new];
           });
+          hydrateMetadata([payload.new]);
           if (onMessagesRead) onMessagesRead();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "chat_messages",
+          filter: `room_id=eq.${activeRoomId}`,
+        },
+        (payload) => {
+          if (!mounted) return;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+          );
+          hydrateMetadata([payload.new]);
         }
       )
       .subscribe();
@@ -557,7 +631,6 @@ function SquadChatModalContent({
     await applyCroppedGroupPhoto(cropped, target);
   };
 
-  // Open full FriendProfileModal (same modal used on Leaderboard / Squad)
   const handleOpenPersonProfile = async (person) => {
     if (!person?.id) return;
     setProfileModalTarget(person);
@@ -729,7 +802,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Rename Group
   const handleRenameGroup = async (e) => {
     e.preventDefault();
     if (!activeRoom?.is_group || !isRoomAdmin(activeRoom) || groupSaving) return;
@@ -757,7 +829,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Make / Remove Admin
   const handleToggleAdmin = async (targetMemberId) => {
     if (!activeRoom?.is_group || !isRoomAdmin(activeRoom) || memberActionBusyId)
       return;
@@ -794,7 +865,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Remove Member
   const handleRemoveMember = async (targetMemberId) => {
     if (!activeRoom?.is_group || !isRoomAdmin(activeRoom) || memberActionBusyId)
       return;
@@ -829,7 +899,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Add Friends to Existing Group
   const handleAddMembersToGroup = async () => {
     if (
       !activeRoom?.is_group ||
@@ -871,7 +940,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Leave Group
   const handleLeaveGroup = async () => {
     if (!activeRoom?.is_group || !uid || groupSaving) return;
     if (!window.confirm(`Leave "${activeRoom.displayName}"?`)) return;
@@ -897,7 +965,6 @@ function SquadChatModalContent({
     }
   };
 
-  // Group Management Actions: Delete Group (Admin only)
   const handleDeleteGroup = async () => {
     if (!activeRoom?.is_group || !isRoomAdmin(activeRoom) || groupSaving) return;
     if (
@@ -935,13 +1002,196 @@ function SquadChatModalContent({
     }
   };
 
+  const getSenderMember = (senderId) => {
+    if (senderId === uid) return { id: uid, full_name: "You" };
+    return (
+      activeRoom?.members?.find((m) => m.id === senderId) || {
+        id: senderId,
+        full_name: "Friend",
+      }
+    );
+  };
+
+  const getMessageReactions = (msg) => {
+    if (localReactions[msg.id]) return localReactions[msg.id];
+    return parseReactionMap(msg.reactions);
+  };
+
+  const handleToggleReaction = async (msg, emoji) => {
+    if (!uid || !msg?.id) return;
+    setReactionPickerMsgId(null);
+
+    const currentMap = getMessageReactions(msg);
+    const existingUsers = currentMap[emoji] || [];
+    const hasReacted = existingUsers.includes(uid);
+    const nextUsers = hasReacted
+      ? existingUsers.filter((id) => id !== uid)
+      : [...existingUsers, uid];
+
+    const nextMap = { ...currentMap };
+    if (nextUsers.length > 0) {
+      nextMap[emoji] = nextUsers;
+    } else {
+      delete nextMap[emoji];
+    }
+
+    setLocalReactions((prev) => ({ ...prev, [msg.id]: nextMap }));
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, reactions: nextMap } : m))
+    );
+
+    const { error } = await supabase
+      .from("chat_messages")
+      .update({ reactions: nextMap })
+      .eq("id", msg.id);
+
+    if (error) {
+      console.warn("Reactions DB column note:", error.message);
+    }
+  };
+
+  const handleCopyMessage = async (msg) => {
+    const textToCopy = msg?.audio_data
+      ? "Voice message"
+      : String(msg?.content || "");
+    if (!textToCopy) return;
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const area = document.createElement("textarea");
+        area.value = textToCopy;
+        document.body.appendChild(area);
+        area.select();
+        document.execCommand("copy");
+        document.body.removeChild(area);
+      }
+      setCopiedMsgId(msg.id);
+      setTimeout(() => {
+        setCopiedMsgId((curr) => (curr === msg.id ? null : curr));
+      }, 1500);
+    } catch {
+      alert("Could not copy message.");
+    }
+  };
+
+  const handleStartEditMessage = (msg) => {
+    if (!canEditMessage(msg, uid)) {
+      alert("Messages can only be edited within 1 hour of sending.");
+      return;
+    }
+    setEditingMsgId(msg.id);
+    setEditingText(msg.content || "");
+    setReactionPickerMsgId(null);
+  };
+
+  const handleSaveEditMessage = async (e, msg) => {
+    e.preventDefault();
+    const trimmed = editingText.trim();
+    if (!trimmed || !msg?.id || savingEdit) return;
+    if (!canEditMessage(msg, uid)) {
+      alert("Edit window (1 hour) has expired for this message.");
+      setEditingMsgId(null);
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const editedIso = new Date().toISOString();
+      const { error } = await supabase
+        .from("chat_messages")
+        .update({ content: trimmed, edited_at: editedIso })
+        .eq("id", msg.id)
+        .eq("sender_id", uid);
+
+      if (error) {
+        const fallback = await supabase
+          .from("chat_messages")
+          .update({ content: trimmed })
+          .eq("id", msg.id)
+          .eq("sender_id", uid);
+        if (fallback.error) throw fallback.error;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? { ...m, content: trimmed, edited_at: editedIso }
+            : m
+        )
+      );
+      setEditedIds((prev) => ({ ...prev, [msg.id]: true }));
+      setEditingMsgId(null);
+      setEditingText("");
+    } catch (err) {
+      alert("Could not edit message: " + err.message);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleForwardMessageToRoom = async (targetRoom) => {
+    if (!forwardMsgTarget || !targetRoom?.id || !uid || forwardingRoomId)
+      return;
+
+    setForwardingRoomId(targetRoom.id);
+    try {
+      const payload = {
+        room_id: targetRoom.id,
+        sender_id: uid,
+        content: forwardMsgTarget.audio_data
+          ? `Forwarded Voice Note`
+          : `Forwarded: ${forwardMsgTarget.content}`,
+        ...(forwardMsgTarget.audio_data
+          ? { audio_data: forwardMsgTarget.audio_data }
+          : {}),
+      };
+
+      const { data, error } = await supabase
+        .from("chat_messages")
+        .insert(payload)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setForwardMsgTarget(null);
+      if (targetRoom.id === activeRoom?.id && data) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === data.id) ? prev : [...prev, data]
+        );
+      } else {
+        handleSelectRoom(targetRoom);
+      }
+    } catch (err) {
+      alert("Could not forward message: " + err.message);
+    } finally {
+      setForwardingRoomId(null);
+    }
+  };
+
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    const text = draft.trim();
-    if (!text || !activeRoom?.id || !uid || sending) return;
+    const rawText = draft.trim();
+    if (!rawText || !activeRoom?.id || !uid || sending) return;
+
+    const replySenderName = replyToMsg
+      ? getSenderMember(replyToMsg.sender_id)?.full_name || "Friend"
+      : null;
+    const replySnippet = replyToMsg
+      ? replyToMsg.audio_data
+        ? "Voice message"
+        : String(replyToMsg.content || "").slice(0, 90)
+      : null;
+
+    const finalContent = replyToMsg
+      ? `Replying to ${replySenderName} ("${replySnippet}"): ${rawText}`
+      : rawText;
 
     setSending(true);
     setDraft("");
+    setReplyToMsg(null);
     setShowEmojis(false);
     try {
       const { data, error } = await supabase
@@ -949,7 +1199,7 @@ function SquadChatModalContent({
         .insert({
           room_id: activeRoom.id,
           sender_id: uid,
-          content: text,
+          content: finalContent,
         })
         .select()
         .single();
@@ -962,13 +1212,12 @@ function SquadChatModalContent({
       }
     } catch (err) {
       alert("Could not send message: " + err.message);
-      setDraft(text);
+      setDraft(rawText);
     } finally {
       setSending(false);
     }
   };
 
-  // Start Voice Recording
   const handleStartRecording = async () => {
     if (!activeRoom?.id || !uid || recording || sending) return;
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -1069,16 +1318,6 @@ function SquadChatModalContent({
   const toggleGroupMember = (id) => {
     setSelectedMemberIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const getSenderMember = (senderId) => {
-    if (senderId === uid) return { id: uid, full_name: "You" };
-    return (
-      activeRoom?.members?.find((m) => m.id === senderId) || {
-        id: senderId,
-        full_name: "Friend",
-      }
     );
   };
 
@@ -1451,7 +1690,6 @@ function SquadChatModalContent({
                     </h4>
                   </div>
 
-                  {/* Group Photo Picker with Crop/Adjust on Create */}
                   <div className="flex items-center gap-4">
                     <button
                       type="button"
@@ -1751,7 +1989,6 @@ function SquadChatModalContent({
                         </button>
                       </div>
 
-                      {/* Admin: Edit Group Name */}
                       {currentUserIsAdmin && (
                         <form
                           onSubmit={handleRenameGroup}
@@ -1776,7 +2013,6 @@ function SquadChatModalContent({
                         </form>
                       )}
 
-                      {/* Members List with Profile, Make Admin, Remove */}
                       <div className="space-y-1.5">
                         <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                           Group Members ({activeRoom.members.length})
@@ -1897,7 +2133,6 @@ function SquadChatModalContent({
                         </div>
                       </div>
 
-                      {/* Admin: Add Friends to Group */}
                       {currentUserIsAdmin && nonMemberFriends.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -1941,7 +2176,6 @@ function SquadChatModalContent({
                         </div>
                       )}
 
-                      {/* Leave / Delete Group Footer */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                         <button
                           type="button"
@@ -1978,6 +2212,12 @@ function SquadChatModalContent({
                       messages.map((msg, idx) => {
                         const isMe = msg.sender_id === uid;
                         const sender = getSenderMember(msg.sender_id);
+                        const reactions = getMessageReactions(msg);
+                        const isEdited = Boolean(
+                          editedIds[msg.id] || msg.edited_at || msg.is_edited
+                        );
+                        const editable = canEditMessage(msg, uid);
+                        const isEditingThis = editingMsgId === msg.id;
 
                         const currentDateObj = msg.created_at
                           ? new Date(msg.created_at)
@@ -2012,7 +2252,7 @@ function SquadChatModalContent({
                             )}
 
                             <div
-                              className={`flex flex-col ${
+                              className={`group flex flex-col ${
                                 isMe ? "items-end" : "items-start"
                               }`}
                             >
@@ -2025,30 +2265,174 @@ function SquadChatModalContent({
                                   {sender.full_name || "Friend"}
                                 </button>
                               )}
-                              <div
-                                className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed ${
-                                  isMe
-                                    ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-semibold"
-                                    : "bg-slate-800 text-slate-100 border border-white/10"
-                                }`}
-                              >
-                                {msg.audio_data ? (
-                                  <div className="flex flex-col gap-1">
-                                    <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-1">
-                                      <Mic className="w-3 h-3" /> Voice Note
-                                    </span>
-                                    <audio
-                                      controls
-                                      src={msg.audio_data}
-                                      className="h-8 w-52 max-w-full"
-                                    />
-                                  </div>
-                                ) : (
-                                  msg.content
+
+                              {/* Message Action Toolbar (Reply, React, Copy, Edit, Forward) */}
+                              <div className="flex items-center gap-1 mb-1 px-1 opacity-85 group-hover:opacity-100">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReplyToMsg(msg);
+                                    setEditingMsgId(null);
+                                  }}
+                                  title="Reply to message"
+                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
+                                >
+                                  <Reply className="w-3 h-3" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReactionPickerMsgId((curr) =>
+                                      curr === msg.id ? null : msg.id
+                                    )
+                                  }
+                                  title="React with emoji"
+                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-300 cursor-pointer"
+                                >
+                                  <Smile className="w-3 h-3" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyMessage(msg)}
+                                  title="Copy message"
+                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-sky-300 cursor-pointer"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                </button>
+
+                                {editable && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditMessage(msg)}
+                                    title="Edit message (available for 1 hour)"
+                                    className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-300 cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => setForwardMsgTarget(msg)}
+                                  title="Forward message"
+                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
+                                >
+                                  <Forward className="w-3 h-3" />
+                                </button>
+
+                                {copiedMsgId === msg.id && (
+                                  <span className="text-[10px] font-bold text-emerald-400 px-1">
+                                    Copied
+                                  </span>
                                 )}
                               </div>
+
+                              {/* Inline Emoji Reaction Picker */}
+                              {reactionPickerMsgId === msg.id && (
+                                <div className="flex items-center gap-1 mb-1 px-2 py-1 rounded-full bg-slate-950 border border-white/15 shadow-lg">
+                                  {REACTION_EMOJIS.map((em) => (
+                                    <button
+                                      key={em}
+                                      type="button"
+                                      onClick={() => handleToggleReaction(msg, em)}
+                                      className="text-sm hover:scale-125 transition-transform px-1 cursor-pointer"
+                                    >
+                                      {em}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Message Bubble or Inline Edit Form */}
+                              {isEditingThis ? (
+                                <form
+                                  onSubmit={(e) => handleSaveEditMessage(e, msg)}
+                                  className="max-w-[85%] w-full sm:w-80 bg-slate-950 border border-emerald-400/50 rounded-2xl p-2.5 space-y-2"
+                                >
+                                  <input
+                                    type="text"
+                                    value={editingText}
+                                    onChange={(e) => setEditingText(e.target.value)}
+                                    className="w-full rounded-xl bg-slate-900 border border-white/15 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400"
+                                  />
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingMsgId(null);
+                                        setEditingText("");
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-slate-300 cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={savingEdit || !editingText.trim()}
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold cursor-pointer disabled:opacity-40"
+                                    >
+                                      {savingEdit ? "Saving..." : "Save"}
+                                    </button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <div
+                                  className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed ${
+                                    isMe
+                                      ? "bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-semibold"
+                                      : "bg-slate-800 text-slate-100 border border-white/10"
+                                  }`}
+                                >
+                                  {msg.audio_data ? (
+                                    <div className="flex flex-col gap-1">
+                                      <span className="text-[10px] font-extrabold uppercase tracking-wider opacity-80 flex items-center gap-1">
+                                        <Mic className="w-3 h-3" /> Voice Note
+                                      </span>
+                                      <audio
+                                        controls
+                                        src={msg.audio_data}
+                                        className="h-8 w-52 max-w-full"
+                                      />
+                                    </div>
+                                  ) : (
+                                    msg.content
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Existing Reaction Chips */}
+                              {Object.keys(reactions).length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
+                                  {Object.entries(reactions).map(
+                                    ([emoji, users]) => {
+                                      const iReacted = users.includes(uid);
+                                      return (
+                                        <button
+                                          key={emoji}
+                                          type="button"
+                                          onClick={() =>
+                                            handleToggleReaction(msg, emoji)
+                                          }
+                                          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border flex items-center gap-1 cursor-pointer ${
+                                            iReacted
+                                              ? "bg-emerald-500/20 border-emerald-400/50 text-emerald-300"
+                                              : "bg-slate-900/90 border-white/10 text-slate-300 hover:border-white/25"
+                                          }`}
+                                        >
+                                          <span>{emoji}</span>
+                                          <span>{users.length}</span>
+                                        </button>
+                                      );
+                                    }
+                                  )}
+                                </div>
+                              )}
+
                               <span className="text-[9px] text-slate-400 mt-0.5 px-1">
                                 {formatMsgDateTime(msg.created_at)}
+                                {isEdited ? " • (edited)" : ""}
                               </span>
                             </div>
                           </div>
@@ -2057,6 +2441,34 @@ function SquadChatModalContent({
                     )}
                     <div ref={bottomRef} />
                   </div>
+
+                  {/* Active Reply Banner */}
+                  {replyToMsg && !recording && (
+                    <div className="px-3.5 py-2 border-t border-white/10 bg-slate-950/90 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CornerUpLeft className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-extrabold text-emerald-300 truncate">
+                            Replying to{" "}
+                            {getSenderMember(replyToMsg.sender_id)?.full_name ||
+                              "Friend"}
+                          </p>
+                          <p className="text-xs text-slate-300 truncate">
+                            {replyToMsg.audio_data
+                              ? "Voice message"
+                              : replyToMsg.content}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setReplyToMsg(null)}
+                        className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Emoji Picker Popover */}
                   {showEmojis && (
@@ -2132,7 +2544,11 @@ function SquadChatModalContent({
                         type="text"
                         value={draft}
                         onChange={(e) => setDraft(e.target.value)}
-                        placeholder="Type a message, pick emoji, or tap mic..."
+                        placeholder={
+                          replyToMsg
+                            ? "Write your reply..."
+                            : "Type a message, pick emoji, or tap mic..."
+                        }
                         className="flex-1 rounded-xl bg-slate-900 border border-white/15 px-3.5 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-400"
                       />
 
@@ -2178,6 +2594,65 @@ function SquadChatModalContent({
           </div>
         </div>
       </div>
+
+      {/* FORWARD MESSAGE PICKER MODAL */}
+      {forwardMsgTarget && (
+        <div
+          className="fixed inset-0 z-[66] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setForwardMsgTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-sm w-full bg-[#0f172a] border border-white/15 rounded-3xl p-5 shadow-2xl text-white space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-extrabold text-white flex items-center gap-1.5">
+                <Forward className="w-4 h-4 text-emerald-400" /> Forward Message
+              </h4>
+              <button
+                type="button"
+                onClick={() => setForwardMsgTarget(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-300 bg-slate-950/80 border border-white/10 rounded-xl p-2.5 truncate">
+              {forwardMsgTarget.audio_data
+                ? "Voice message"
+                : forwardMsgTarget.content}
+            </p>
+
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              {rooms.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-4">
+                  No destination chats available.
+                </p>
+              ) : (
+                rooms.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    disabled={Boolean(forwardingRoomId)}
+                    onClick={() => handleForwardMessageToRoom(r)}
+                    className="w-full p-2.5 rounded-xl bg-slate-900 hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-400/40 flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-40"
+                  >
+                    <span className="text-xs font-bold text-white truncate">
+                      {r.displayName}
+                    </span>
+                    {forwardingRoomId === r.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5 text-emerald-400" />
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CROP & ADJUST GROUP PICTURE MODAL */}
       {cropSession && (
