@@ -30,6 +30,7 @@ import {
   Forward,
   Copy,
   CornerUpLeft,
+  Undo2,
 } from "lucide-react";
 
 const QUICK_EMOJIS = [
@@ -40,6 +41,7 @@ const QUICK_EMOJIS = [
 
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "🔥", "👏", "😮"];
 const EDIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const UNSEND_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 function getLocalDayKey(dateObj) {
   const y = dateObj.getFullYear();
@@ -117,12 +119,26 @@ function formatDuration(sec) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function isMessageUnsent(msg) {
+  return Boolean(msg?.unsent_at || msg?.content === "Message unsent");
+}
+
 function canEditMessage(msg, uid) {
   if (!msg || !uid || msg.sender_id !== uid || msg.audio_data) return false;
+  if (isMessageUnsent(msg)) return false;
   if (!msg.created_at) return false;
   const sentTime = new Date(msg.created_at).getTime();
   if (Number.isNaN(sentTime)) return false;
   return Date.now() - sentTime <= EDIT_WINDOW_MS;
+}
+
+function canUnsendMessage(msg, uid) {
+  if (!msg || !uid || msg.sender_id !== uid) return false;
+  if (isMessageUnsent(msg)) return false;
+  if (!msg.created_at) return false;
+  const sentTime = new Date(msg.created_at).getTime();
+  if (Number.isNaN(sentTime)) return false;
+  return Date.now() - sentTime <= UNSEND_WINDOW_MS;
 }
 
 function parseReactionMap(raw) {
@@ -194,11 +210,12 @@ function SquadChatModalContent({
   const [sending, setSending] = useState(false);
   const [showEmojis, setShowEmojis] = useState(false);
 
-  // Reply, Edit, Reaction, Copy & Forward States
+  // Reply, Edit, Unsend, Reaction, Copy & Forward States
   const [replyToMsg, setReplyToMsg] = useState(null);
   const [editingMsgId, setEditingMsgId] = useState(null);
   const [editingText, setEditingText] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
+  const [unsendingMsgId, setUnsendingMsgId] = useState(null);
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
   const [localReactions, setLocalReactions] = useState({});
   const [editedIds, setEditedIds] = useState({});
@@ -290,7 +307,6 @@ function SquadChatModalContent({
     setActiveRoom(room);
   };
 
-  // Load accepted friends & existing chat rooms
   useEffect(() => {
     if (!uid) return;
     let mounted = true;
@@ -453,7 +469,6 @@ function SquadChatModalContent({
 
   const activeRoomId = activeRoom?.id;
 
-  // Load messages for active room + subscribe to new & updated messages
   useEffect(() => {
     if (!activeRoomId) return;
     let mounted = true;
@@ -522,7 +537,9 @@ function SquadChatModalContent({
         (payload) => {
           if (!mounted) return;
           setMessages((prev) =>
-            prev.map((m) => (m.id === payload.new.id ? { ...m, ...payload.new } : m))
+            prev.map((m) =>
+              m.id === payload.new.id ? { ...m, ...payload.new } : m
+            )
           );
           hydrateMetadata([payload.new]);
         }
@@ -535,7 +552,6 @@ function SquadChatModalContent({
     };
   }, [activeRoomId, onMessagesRead]);
 
-  // Auto-scroll to latest message
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
@@ -1018,7 +1034,7 @@ function SquadChatModalContent({
   };
 
   const handleToggleReaction = async (msg, emoji) => {
-    if (!uid || !msg?.id) return;
+    if (!uid || !msg?.id || isMessageUnsent(msg)) return;
     setReactionPickerMsgId(null);
 
     const currentMap = getMessageReactions(msg);
@@ -1051,6 +1067,7 @@ function SquadChatModalContent({
   };
 
   const handleCopyMessage = async (msg) => {
+    if (isMessageUnsent(msg)) return;
     const textToCopy = msg?.audio_data
       ? "Voice message"
       : String(msg?.content || "");
@@ -1131,9 +1148,72 @@ function SquadChatModalContent({
     }
   };
 
-  const handleForwardMessageToRoom = async (targetRoom) => {
-    if (!forwardMsgTarget || !targetRoom?.id || !uid || forwardingRoomId)
+  const handleUnsendMessage = async (msg) => {
+    if (!msg?.id || !uid || unsendingMsgId) return;
+    if (!canUnsendMessage(msg, uid)) {
+      alert("Messages can only be unsent within 1 hour of sending.");
       return;
+    }
+
+    setUnsendingMsgId(msg.id);
+    try {
+      const unsentIso = new Date().toISOString();
+      const { error } = await supabase
+        .from("chat_messages")
+        .update({
+          content: "Message unsent",
+          audio_data: null,
+          unsent_at: unsentIso,
+        })
+        .eq("id", msg.id)
+        .eq("sender_id", uid);
+
+      if (error) {
+        const fallback = await supabase
+          .from("chat_messages")
+          .update({ content: "Message unsent", audio_data: null })
+          .eq("id", msg.id)
+          .eq("sender_id", uid);
+        if (fallback.error) throw fallback.error;
+      }
+
+      if (editingMsgId === msg.id) {
+        setEditingMsgId(null);
+        setEditingText("");
+      }
+      if (replyToMsg?.id === msg.id) {
+        setReplyToMsg(null);
+      }
+      setReactionPickerMsgId(null);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                content: "Message unsent",
+                audio_data: null,
+                unsent_at: unsentIso,
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      alert("Could not unsend message: " + err.message);
+    } finally {
+      setUnsendingMsgId(null);
+    }
+  };
+
+  const handleForwardMessageToRoom = async (targetRoom) => {
+    if (
+      !forwardMsgTarget ||
+      isMessageUnsent(forwardMsgTarget) ||
+      !targetRoom?.id ||
+      !uid ||
+      forwardingRoomId
+    ) {
+      return;
+    }
 
     setForwardingRoomId(targetRoom.id);
     try {
@@ -1180,7 +1260,9 @@ function SquadChatModalContent({
       ? getSenderMember(replyToMsg.sender_id)?.full_name || "Friend"
       : null;
     const replySnippet = replyToMsg
-      ? replyToMsg.audio_data
+      ? isMessageUnsent(replyToMsg)
+        ? "Message unsent"
+        : replyToMsg.audio_data
         ? "Voice message"
         : String(replyToMsg.content || "").slice(0, 90)
       : null;
@@ -2212,11 +2294,15 @@ function SquadChatModalContent({
                       messages.map((msg, idx) => {
                         const isMe = msg.sender_id === uid;
                         const sender = getSenderMember(msg.sender_id);
-                        const reactions = getMessageReactions(msg);
-                        const isEdited = Boolean(
-                          editedIds[msg.id] || msg.edited_at || msg.is_edited
-                        );
+                        const unsent = isMessageUnsent(msg);
+                        const reactions = unsent ? {} : getMessageReactions(msg);
+                        const isEdited =
+                          !unsent &&
+                          Boolean(
+                            editedIds[msg.id] || msg.edited_at || msg.is_edited
+                          );
                         const editable = canEditMessage(msg, uid);
+                        const unsenable = canUnsendMessage(msg, uid);
                         const isEditingThis = editingMsgId === msg.id;
 
                         const currentDateObj = msg.created_at
@@ -2266,71 +2352,89 @@ function SquadChatModalContent({
                                 </button>
                               )}
 
-                              {/* Message Action Toolbar (Reply, React, Copy, Edit, Forward) */}
-                              <div className="flex items-center gap-1 mb-1 px-1 opacity-85 group-hover:opacity-100">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setReplyToMsg(msg);
-                                    setEditingMsgId(null);
-                                  }}
-                                  title="Reply to message"
-                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
-                                >
-                                  <Reply className="w-3 h-3" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReactionPickerMsgId((curr) =>
-                                      curr === msg.id ? null : msg.id
-                                    )
-                                  }
-                                  title="React with emoji"
-                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-300 cursor-pointer"
-                                >
-                                  <Smile className="w-3 h-3" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyMessage(msg)}
-                                  title="Copy message"
-                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-sky-300 cursor-pointer"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-
-                                {editable && (
+                              {/* Message Action Toolbar (Reply, React, Copy, Edit, Unsend, Forward) */}
+                              {!unsent && (
+                                <div className="flex items-center gap-1 mb-1 px-1 opacity-85 group-hover:opacity-100">
                                   <button
                                     type="button"
-                                    onClick={() => handleStartEditMessage(msg)}
-                                    title="Edit message (available for 1 hour)"
+                                    onClick={() => {
+                                      setReplyToMsg(msg);
+                                      setEditingMsgId(null);
+                                    }}
+                                    title="Reply to message"
+                                    className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
+                                  >
+                                    <Reply className="w-3 h-3" />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReactionPickerMsgId((curr) =>
+                                        curr === msg.id ? null : msg.id
+                                      )
+                                    }
+                                    title="React with emoji"
                                     className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-300 cursor-pointer"
                                   >
-                                    <Edit3 className="w-3 h-3" />
+                                    <Smile className="w-3 h-3" />
                                   </button>
-                                )}
 
-                                <button
-                                  type="button"
-                                  onClick={() => setForwardMsgTarget(msg)}
-                                  title="Forward message"
-                                  className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
-                                >
-                                  <Forward className="w-3 h-3" />
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyMessage(msg)}
+                                    title="Copy message"
+                                    className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-sky-300 cursor-pointer"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                  </button>
 
-                                {copiedMsgId === msg.id && (
-                                  <span className="text-[10px] font-bold text-emerald-400 px-1">
-                                    Copied
-                                  </span>
-                                )}
-                              </div>
+                                  {editable && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartEditMessage(msg)}
+                                      title="Edit message (available for 1 hour)"
+                                      className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-amber-300 cursor-pointer"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                    </button>
+                                  )}
+
+                                  {unsenable && (
+                                    <button
+                                      type="button"
+                                      disabled={unsendingMsgId === msg.id}
+                                      onClick={() => handleUnsendMessage(msg)}
+                                      title="Unsend message (available for 1 hour)"
+                                      className="p-1 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                                    >
+                                      {unsendingMsgId === msg.id ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Undo2 className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setForwardMsgTarget(msg)}
+                                    title="Forward message"
+                                    className="p-1 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-emerald-300 cursor-pointer"
+                                  >
+                                    <Forward className="w-3 h-3" />
+                                  </button>
+
+                                  {copiedMsgId === msg.id && (
+                                    <span className="text-[10px] font-bold text-emerald-400 px-1">
+                                      Copied
+                                    </span>
+                                  )}
+                                </div>
+                              )}
 
                               {/* Inline Emoji Reaction Picker */}
-                              {reactionPickerMsgId === msg.id && (
+                              {!unsent && reactionPickerMsgId === msg.id && (
                                 <div className="flex items-center gap-1 mb-1 px-2 py-1 rounded-full bg-slate-950 border border-white/15 shadow-lg">
                                   {REACTION_EMOJIS.map((em) => (
                                     <button
@@ -2345,8 +2449,12 @@ function SquadChatModalContent({
                                 </div>
                               )}
 
-                              {/* Message Bubble or Inline Edit Form */}
-                              {isEditingThis ? (
+                              {/* Message Bubble, Unsent Placeholder, or Inline Edit Form */}
+                              {unsent ? (
+                                <div className="max-w-[82%] rounded-2xl px-3.5 py-2 text-xs sm:text-sm italic bg-slate-900/80 text-slate-400 border border-white/10">
+                                  Message unsent
+                                </div>
+                              ) : isEditingThis ? (
                                 <form
                                   onSubmit={(e) => handleSaveEditMessage(e, msg)}
                                   className="max-w-[85%] w-full sm:w-80 bg-slate-950 border border-emerald-400/50 rounded-2xl p-2.5 space-y-2"
@@ -2454,7 +2562,9 @@ function SquadChatModalContent({
                               "Friend"}
                           </p>
                           <p className="text-xs text-slate-300 truncate">
-                            {replyToMsg.audio_data
+                            {isMessageUnsent(replyToMsg)
+                              ? "Message unsent"
+                              : replyToMsg.audio_data
                               ? "Voice message"
                               : replyToMsg.content}
                           </p>

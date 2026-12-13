@@ -9,20 +9,13 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
+  RefreshCw,
 } from "lucide-react";
 
-function isNativeCapacitor() {
-  try {
-    return Boolean(window?.Capacitor?.isNativePlatform?.());
-  } catch {
-    return false;
-  }
-}
+const RESEND_OTP_SECONDS = 10;
 
 function getAuthRedirectUrl() {
-  if (isNativeCapacitor()) {
-    return "com.arovion.health://auth-callback";
-  }
   return window.location.origin;
 }
 
@@ -68,6 +61,12 @@ export default function AuthPage({ onAuthSuccess }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
+
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState("");
+  const [resendTimer, setResendTimer] = useState(0);
+  const [resendingOtp, setResendingOtp] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState(() => {
@@ -89,7 +88,6 @@ export default function AuthPage({ onAuthSuccess }) {
 
   const strength = getPasswordStrength(password);
 
-  // Clean OAuth error params from the URL without calling setState in an effect
   useEffect(() => {
     const hasOAuthError =
       window.location.hash.includes("error") ||
@@ -98,6 +96,118 @@ export default function AuthPage({ onAuthSuccess }) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
+
+  useEffect(() => {
+    if (resendTimer <= 0) return;
+    const id = setInterval(() => {
+      setResendTimer((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [resendTimer]);
+
+  const sendRegistrationOtp = async (isResend = false) => {
+    const cleanEmail = email.trim();
+    const cleanName = fullName.trim();
+
+    if (!cleanName || !cleanEmail || password.length < 6) {
+      setError("Enter your name, valid email, and password (6+ chars) first.");
+      return;
+    }
+
+    setError("");
+    setSuccessMsg("");
+    if (isResend) {
+      setResendingOtp(true);
+    } else {
+      setLoading(true);
+    }
+
+    try {
+      const redirectUrl = getAuthRedirectUrl();
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          emailRedirectTo: redirectUrl,
+          data: { full_name: cleanName },
+        },
+      });
+      if (signUpError) throw signUpError;
+
+      if (data?.user && data?.session) {
+        await supabase.from("profiles").upsert({
+          id: data.user.id,
+          full_name: cleanName,
+        });
+        onAuthSuccess?.(data.user);
+        return;
+      }
+
+      setOtpSent(true);
+      setResendTimer(RESEND_OTP_SECONDS);
+      setSuccessMsg(
+        isResend
+          ? `A new OTP was sent to ${cleanEmail}.`
+          : `OTP sent to ${cleanEmail}. Enter the verification code below.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+      setResendingOtp(false);
+    }
+  };
+
+  const verifyRegistrationOtp = async () => {
+    const cleanEmail = email.trim();
+    const cleanName = fullName.trim();
+    const token = otpCode.trim();
+
+    if (!token) {
+      setError("Please enter the OTP sent to your email.");
+      return;
+    }
+
+    setError("");
+    setSuccessMsg("");
+    setLoading(true);
+
+    try {
+      let { data, error: otpError } = await supabase.auth.verifyOtp({
+        email: cleanEmail,
+        token,
+        type: "signup",
+      });
+
+      if (otpError) {
+        const retry = await supabase.auth.verifyOtp({
+          email: cleanEmail,
+          token,
+          type: "email",
+        });
+        data = retry.data;
+        otpError = retry.error;
+      }
+
+      if (otpError) throw otpError;
+
+      if (data?.user) {
+        await supabase.from("profiles").upsert({
+          id: data.user.id,
+          full_name: cleanName,
+        });
+      }
+
+      setOtpSent(false);
+      setOtpCode("");
+      setPassword("");
+      onAuthSuccess?.(data?.user);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleGoogleLogin = async () => {
     setError("");
@@ -125,50 +235,38 @@ export default function AuthPage({ onAuthSuccess }) {
     e.preventDefault();
     setError("");
     setSuccessMsg("");
-    setLoading(true);
 
+    if (mode === "register") {
+      if (!otpSent) {
+        await sendRegistrationOtp(false);
+      } else {
+        await verifyRegistrationOtp();
+      }
+      return;
+    }
+
+    setLoading(true);
     try {
       const redirectUrl = getAuthRedirectUrl();
 
       if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: redirectUrl,
-        });
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          {
+            redirectTo: redirectUrl,
+          }
+        );
         if (error) throw error;
         setSuccessMsg(
           "Password reset link sent! Click the link in your email to set a new password."
         );
       } else if (mode === "login") {
         const { data, error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim(),
           password,
         });
         if (error) throw error;
         onAuthSuccess?.(data.user);
-      } else {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: redirectUrl,
-            data: { full_name: fullName },
-          },
-        });
-        if (error) throw error;
-
-        if (data.user && !data.session) {
-          setSuccessMsg(
-            "Verification email sent! Open your inbox, click the confirmation link, then sign in."
-          );
-          setMode("login");
-          setPassword("");
-        } else if (data.user && data.session) {
-          await supabase.from("profiles").upsert({
-            id: data.user.id,
-            full_name: fullName,
-          });
-          onAuthSuccess?.(data.user);
-        }
       }
     } catch (err) {
       setError(err.message);
@@ -178,8 +276,8 @@ export default function AuthPage({ onAuthSuccess }) {
   };
 
   return (
-    <div className="min-h-dvh bg-[#04091a] flex items-center justify-center p-4">
-      <div className="max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl">
+    <div className="min-h-screen bg-[#04091a] flex items-center justify-center p-6">
+      <div className="max-w-md w-full bg-slate-900/80 border border-slate-800 rounded-3xl p-8 shadow-2xl">
         <div className="flex flex-col items-center mb-6">
           <img
             src="/logo.png"
@@ -197,7 +295,7 @@ export default function AuthPage({ onAuthSuccess }) {
             {mode === "login"
               ? "Sign in to access your personalized health dashboard"
               : mode === "register"
-              ? "Verify your email to start your wellness journey"
+              ? "Verify your email with OTP to start your wellness journey"
               : "Enter your email and we'll send a reset link"}
           </p>
         </div>
@@ -248,6 +346,9 @@ export default function AuthPage({ onAuthSuccess }) {
                 type="button"
                 onClick={() => {
                   setMode("login");
+                  setOtpSent(false);
+                  setOtpCode("");
+                  setResendTimer(0);
                   setError("");
                   setSuccessMsg("");
                 }}
@@ -263,6 +364,9 @@ export default function AuthPage({ onAuthSuccess }) {
                 type="button"
                 onClick={() => {
                   setMode("register");
+                  setOtpSent(false);
+                  setOtpCode("");
+                  setResendTimer(0);
                   setError("");
                   setSuccessMsg("");
                 }}
@@ -302,10 +406,11 @@ export default function AuthPage({ onAuthSuccess }) {
                 <input
                   type="text"
                   required
+                  disabled={otpSent}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Enter your name"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white disabled:opacity-60 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -320,12 +425,26 @@ export default function AuthPage({ onAuthSuccess }) {
               <input
                 type="email"
                 required
+                disabled={mode === "register" && otpSent}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white disabled:opacity-60 focus:outline-none focus:border-emerald-500"
               />
             </div>
+            {mode === "register" && otpSent && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpSent(false);
+                  setOtpCode("");
+                  setSuccessMsg("");
+                }}
+                className="mt-1 text-xs font-semibold text-amber-400 hover:text-amber-300 cursor-pointer"
+              >
+                Change email address
+              </button>
+            )}
           </div>
 
           {mode !== "forgot" && (
@@ -352,10 +471,11 @@ export default function AuthPage({ onAuthSuccess }) {
                   type={showPw ? "text" : "password"}
                   required
                   minLength={6}
+                  disabled={mode === "register" && otpSent}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Minimum 6 characters"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-10 py-3 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-10 py-3 text-sm text-white disabled:opacity-60 focus:outline-none focus:border-emerald-500"
                 />
                 <button
                   type="button"
@@ -370,7 +490,7 @@ export default function AuthPage({ onAuthSuccess }) {
                 </button>
               </div>
 
-              {mode === "register" && password && (
+              {mode === "register" && !otpSent && password && (
                 <div className="mt-2.5 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-400">Password Security</span>
@@ -388,32 +508,70 @@ export default function AuthPage({ onAuthSuccess }) {
                     <span
                       className={password.length >= 8 ? "text-emerald-400" : ""}
                     >
-                      - 8+ characters
+                      • 8+ characters
                     </span>
                     <span
                       className={
                         /[A-Z]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      - 1 Uppercase
+                      • 1 Uppercase
                     </span>
                     <span
                       className={
                         /[0-9]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      - 1 Number
+                      • 1 Number
                     </span>
                     <span
                       className={
                         /[^A-Za-z0-9]/.test(password) ? "text-emerald-400" : ""
                       }
                     >
-                      - 1 Symbol (@#$)
+                      • 1 Symbol (@#$)
                     </span>
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {mode === "register" && otpSent && (
+            <div className="rounded-2xl bg-slate-950/90 border border-emerald-400/35 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4" /> Email OTP Code
+                </label>
+
+                <button
+                  type="button"
+                  disabled={resendTimer > 0 || resendingOtp}
+                  onClick={() => sendRegistrationOtp(true)}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 disabled:opacity-50 text-xs font-bold text-amber-300 flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      resendingOtp ? "animate-spin" : ""
+                    }`}
+                  />
+                  {resendTimer > 0 ? `Resend in ${resendTimer}s` : "Resend OTP"}
+                </button>
+              </div>
+
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={8}
+                required
+                value={otpCode}
+                onChange={(e) =>
+                  setOtpCode(e.target.value.replace(/\s+/g, ""))
+                }
+                placeholder="Enter OTP from email"
+                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono tracking-widest text-white focus:outline-none focus:border-emerald-400"
+              />
             </div>
           )}
 
@@ -426,7 +584,9 @@ export default function AuthPage({ onAuthSuccess }) {
             {mode === "login"
               ? "Sign In"
               : mode === "register"
-              ? "Create Account"
+              ? otpSent
+                ? "Verify OTP & Create Account"
+                : "Send Verification OTP"
               : "Send Reset Link"}
           </button>
 
