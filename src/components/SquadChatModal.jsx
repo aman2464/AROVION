@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { supabase } from "../supabaseClient";
 import FriendProfileModal from "./FriendProfileModal";
 import {
@@ -152,6 +152,19 @@ function parseReactionMap(raw) {
   return clean;
 }
 
+function buildMessagePreviewText(msg, senderName, isMe) {
+  if (!msg) return null;
+  const prefix = isMe ? "You" : senderName || "Member";
+  if (isMessageUnsent(msg)) {
+    return `${prefix}: Message unsent`;
+  }
+  if (msg.audio_data) {
+    return `${prefix}: Voice message`;
+  }
+  const text = String(msg.content || "").trim();
+  return `${prefix}: ${text || "New message"}`;
+}
+
 function readRawImageDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -268,7 +281,12 @@ function SquadChatModalContent({
   const cancelRecordingRef = useRef(false);
 
   const bottomRef = useRef(null);
+  const roomsRef = useRef([]);
   const uid = currentUser?.id;
+
+  useEffect(() => {
+    roomsRef.current = rooms;
+  }, [rooms]);
 
   const stopMediaTracks = () => {
     if (recordTimerRef.current) {
@@ -306,6 +324,45 @@ function SquadChatModalContent({
     setAddMemberIds([]);
     setActiveRoom(room);
   };
+
+  const updateRoomLastMessage = useCallback(
+    (msg) => {
+      if (!msg?.room_id) return;
+      const isMe = msg.sender_id === uid;
+      const currentRooms = roomsRef.current;
+      const roomObj = currentRooms.find((r) => r.id === msg.room_id);
+      const member = roomObj?.members?.find((m) => m.id === msg.sender_id);
+      const senderName = isMe ? "You" : member?.full_name || "Member";
+      const preview = buildMessagePreviewText(msg, senderName, isMe);
+
+      setRooms((prev) => {
+        const next = prev.map((r) => {
+          if (r.id !== msg.room_id) return r;
+          const prevTime = r.lastMessageAt
+            ? new Date(r.lastMessageAt).getTime()
+            : 0;
+          const nextTime = msg.created_at
+            ? new Date(msg.created_at).getTime()
+            : Date.now();
+          if (r.lastMessageId === msg.id || nextTime >= prevTime) {
+            return {
+              ...r,
+              lastMessageId: msg.id,
+              lastMessagePreview: preview,
+              lastMessageAt: msg.created_at || new Date().toISOString(),
+            };
+          }
+          return r;
+        });
+        return [...next].sort((a, b) => {
+          const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+          const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+          return tb - ta;
+        });
+      });
+    },
+    [uid]
+  );
 
   useEffect(() => {
     if (!uid) return;
@@ -345,7 +402,7 @@ function SquadChatModalContent({
         let enrichedRooms = [];
 
         if (roomIds.length > 0) {
-          const [roomsRes, allMembersRes] = await Promise.all([
+          const [roomsRes, allMembersRes, recentMsgsRes] = await Promise.all([
             supabase
               .from("chat_rooms")
               .select("*")
@@ -355,6 +412,12 @@ function SquadChatModalContent({
               .from("chat_room_members")
               .select("room_id, user_id")
               .in("room_id", roomIds),
+            supabase
+              .from("chat_messages")
+              .select("*")
+              .in("room_id", roomIds)
+              .order("created_at", { ascending: false })
+              .limit(300),
           ]);
 
           const memberIds = Array.from(
@@ -372,6 +435,13 @@ function SquadChatModalContent({
           (memberProfs || []).forEach((p) => {
             profMap[p.id] = p;
           });
+
+          const latestMsgByRoom = {};
+          for (const m of recentMsgsRes.data || []) {
+            if (!latestMsgByRoom[m.room_id]) {
+              latestMsgByRoom[m.room_id] = m;
+            }
+          }
 
           enrichedRooms = (roomsRes.data || []).map((room) => {
             const members = (allMembersRes.data || [])
@@ -392,6 +462,13 @@ function SquadChatModalContent({
                 ? [room.created_by]
                 : [];
 
+            const lastMsg = latestMsgByRoom[room.id] || null;
+            const lastIsMe = lastMsg?.sender_id === uid;
+            const lastSenderName = lastIsMe
+              ? "You"
+              : members.find((m) => m.id === lastMsg?.sender_id)?.full_name ||
+                "Member";
+
             return {
               ...room,
               admin_ids: admins,
@@ -403,7 +480,18 @@ function SquadChatModalContent({
               avatarUrl: room.is_group
                 ? room.avatar_url || null
                 : otherMember?.avatar_url || null,
+              lastMessageId: lastMsg?.id || null,
+              lastMessagePreview: lastMsg
+                ? buildMessagePreviewText(lastMsg, lastSenderName, lastIsMe)
+                : null,
+              lastMessageAt: lastMsg?.created_at || room.created_at || null,
             };
+          });
+
+          enrichedRooms.sort((a, b) => {
+            const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+            const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+            return tb - ta;
           });
         }
 
@@ -448,6 +536,8 @@ function SquadChatModalContent({
                 otherMember: other,
                 displayName: other.full_name,
                 avatarUrl: other.avatar_url,
+                lastMessagePreview: null,
+                lastMessageAt: newRoom.created_at || new Date().toISOString(),
               };
               setRooms((prev) => [built, ...prev]);
               setActiveRoom(built);
@@ -467,6 +557,37 @@ function SquadChatModalContent({
     };
   }, [uid, initialFriend, initialCreateGroup]);
 
+  // Global realtime listener for room list previews & updates
+  useEffect(() => {
+    if (!uid) return;
+
+    const listChannel = supabase
+      .channel(`squad_modal_list_${uid}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_messages" },
+        (payload) => {
+          if (payload?.new) {
+            updateRoomLastMessage(payload.new);
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "chat_messages" },
+        (payload) => {
+          if (payload?.new) {
+            updateRoomLastMessage(payload.new);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(listChannel);
+    };
+  }, [uid, updateRoomLastMessage]);
+
   const activeRoomId = activeRoom?.id;
 
   useEffect(() => {
@@ -480,7 +601,7 @@ function SquadChatModalContent({
         if (r.reactions && typeof r.reactions === "object") {
           nextReactions[r.id] = parseReactionMap(r.reactions);
         }
-        if (r.edited_at || r.is_edited) {
+        if (!isMessageUnsent(r) && (r.edited_at || r.is_edited)) {
           nextEdited[r.id] = true;
         }
       }
@@ -507,7 +628,7 @@ function SquadChatModalContent({
     loadMessages();
 
     const channel = supabase
-      .channel(`room_${activeRoomId}`)
+      .channel(`room_live_${activeRoomId}`)
       .on(
         "postgres_changes",
         {
@@ -517,12 +638,13 @@ function SquadChatModalContent({
           filter: `room_id=eq.${activeRoomId}`,
         },
         (payload) => {
-          if (!mounted) return;
+          if (!mounted || !payload.new) return;
           setMessages((prev) => {
             if (prev.some((m) => m.id === payload.new.id)) return prev;
             return [...prev, payload.new];
           });
           hydrateMetadata([payload.new]);
+          updateRoomLastMessage(payload.new);
           if (onMessagesRead) onMessagesRead();
         }
       )
@@ -535,13 +657,33 @@ function SquadChatModalContent({
           filter: `room_id=eq.${activeRoomId}`,
         },
         (payload) => {
-          if (!mounted) return;
+          if (!mounted || !payload.new) return;
+          const updated = payload.new;
           setMessages((prev) =>
-            prev.map((m) =>
-              m.id === payload.new.id ? { ...m, ...payload.new } : m
-            )
+            prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
           );
-          hydrateMetadata([payload.new]);
+          if (isMessageUnsent(updated)) {
+            setEditedIds((prev) => {
+              const copy = { ...prev };
+              delete copy[updated.id];
+              return copy;
+            });
+          }
+          hydrateMetadata([updated]);
+          updateRoomLastMessage(updated);
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "chat_messages",
+          filter: `room_id=eq.${activeRoomId}`,
+        },
+        (payload) => {
+          if (!mounted || !payload.old?.id) return;
+          setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
         }
       )
       .subscribe();
@@ -550,7 +692,7 @@ function SquadChatModalContent({
       mounted = false;
       supabase.removeChannel(channel);
     };
-  }, [activeRoomId, onMessagesRead]);
+  }, [activeRoomId, onMessagesRead, updateRoomLastMessage]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -731,6 +873,8 @@ function SquadChatModalContent({
         otherMember: other,
         displayName: other.full_name,
         avatarUrl: other.avatar_url,
+        lastMessagePreview: null,
+        lastMessageAt: newRoom.created_at || new Date().toISOString(),
       };
 
       setRooms((prev) => [built, ...prev]);
@@ -801,6 +945,8 @@ function SquadChatModalContent({
         otherMember: null,
         displayName: cleanName,
         avatarUrl: newGroupAvatar || newRoom.avatar_url || null,
+        lastMessagePreview: null,
+        lastMessageAt: newRoom.created_at || new Date().toISOString(),
       };
 
       setRooms((prev) => [built, ...prev]);
@@ -1116,29 +1262,36 @@ function SquadChatModalContent({
     setSavingEdit(true);
     try {
       const editedIso = new Date().toISOString();
-      const { error } = await supabase
+      const { data: updatedRow, error } = await supabase
         .from("chat_messages")
         .update({ content: trimmed, edited_at: editedIso })
         .eq("id", msg.id)
-        .eq("sender_id", uid);
+        .eq("sender_id", uid)
+        .select("*")
+        .maybeSingle();
 
       if (error) {
         const fallback = await supabase
           .from("chat_messages")
           .update({ content: trimmed })
           .eq("id", msg.id)
-          .eq("sender_id", uid);
+          .eq("sender_id", uid)
+          .select("*")
+          .maybeSingle();
         if (fallback.error) throw fallback.error;
       }
 
+      const finalMsg = updatedRow || {
+        ...msg,
+        content: trimmed,
+        edited_at: editedIso,
+      };
+
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === msg.id
-            ? { ...m, content: trimmed, edited_at: editedIso }
-            : m
-        )
+        prev.map((m) => (m.id === msg.id ? { ...m, ...finalMsg } : m))
       );
       setEditedIds((prev) => ({ ...prev, [msg.id]: true }));
+      updateRoomLastMessage(finalMsg);
       setEditingMsgId(null);
       setEditingText("");
     } catch (err) {
@@ -1158,7 +1311,7 @@ function SquadChatModalContent({
     setUnsendingMsgId(msg.id);
     try {
       const unsentIso = new Date().toISOString();
-      const { error } = await supabase
+      const { data: updatedRow, error } = await supabase
         .from("chat_messages")
         .update({
           content: "Message unsent",
@@ -1166,16 +1319,27 @@ function SquadChatModalContent({
           unsent_at: unsentIso,
         })
         .eq("id", msg.id)
-        .eq("sender_id", uid);
+        .eq("sender_id", uid)
+        .select("*")
+        .maybeSingle();
 
       if (error) {
         const fallback = await supabase
           .from("chat_messages")
           .update({ content: "Message unsent", audio_data: null })
           .eq("id", msg.id)
-          .eq("sender_id", uid);
+          .eq("sender_id", uid)
+          .select("*")
+          .maybeSingle();
         if (fallback.error) throw fallback.error;
       }
+
+      const finalUnsentMsg = updatedRow || {
+        ...msg,
+        content: "Message unsent",
+        audio_data: null,
+        unsent_at: unsentIso,
+      };
 
       if (editingMsgId === msg.id) {
         setEditingMsgId(null);
@@ -1185,18 +1349,15 @@ function SquadChatModalContent({
         setReplyToMsg(null);
       }
       setReactionPickerMsgId(null);
+      setEditedIds((prev) => {
+        const copy = { ...prev };
+        delete copy[msg.id];
+        return copy;
+      });
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === msg.id
-            ? {
-                ...m,
-                content: "Message unsent",
-                audio_data: null,
-                unsent_at: unsentIso,
-              }
-            : m
-        )
+        prev.map((m) => (m.id === msg.id ? { ...m, ...finalUnsentMsg } : m))
       );
+      updateRoomLastMessage(finalUnsentMsg);
     } catch (err) {
       alert("Could not unsend message: " + err.message);
     } finally {
@@ -1237,6 +1398,9 @@ function SquadChatModalContent({
       if (error) throw error;
 
       setForwardMsgTarget(null);
+      if (data) {
+        updateRoomLastMessage(data);
+      }
       if (targetRoom.id === activeRoom?.id && data) {
         setMessages((prev) =>
           prev.some((m) => m.id === data.id) ? prev : [...prev, data]
@@ -1291,6 +1455,7 @@ function SquadChatModalContent({
         setMessages((prev) =>
           prev.some((m) => m.id === data.id) ? prev : [...prev, data]
         );
+        updateRoomLastMessage(data);
       }
     } catch (err) {
       alert("Could not send message: " + err.message);
@@ -1363,6 +1528,7 @@ function SquadChatModalContent({
             setMessages((prev) =>
               prev.some((m) => m.id === data.id) ? prev : [...prev, data]
             );
+            updateRoomLastMessage(data);
           }
         } catch (err) {
           alert("Could not send voice message: " + err.message);
@@ -1409,7 +1575,8 @@ function SquadChatModalContent({
 
   const rightPaneOpen = Boolean(activeRoom || creatingGroup || startingDm);
   const currentUserIsAdmin = activeRoom?.is_group && isRoomAdmin(activeRoom);
-  const activeRoomAvatar = activeRoom?.avatarUrl || activeRoom?.avatar_url || null;
+  const activeRoomAvatar =
+    activeRoom?.avatarUrl || activeRoom?.avatar_url || null;
   const nonMemberFriends = activeRoom?.is_group
     ? friends.filter((f) => !activeRoom.members.some((m) => m.id === f.id))
     : [];
@@ -1547,10 +1714,11 @@ function SquadChatModalContent({
                               <p className="text-xs font-bold text-white truncate">
                                 {room.displayName}
                               </p>
-                              <p className="text-[10px] text-slate-400">
-                                {room.is_group
-                                  ? `${room.members.length} members`
-                                  : "1-on-1 Direct Message"}
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {room.lastMessagePreview ||
+                                  (room.is_group
+                                    ? `${room.members.length} members`
+                                    : "1-on-1 Direct Message")}
                               </p>
                             </button>
                           </div>
