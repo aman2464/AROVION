@@ -1183,8 +1183,11 @@ function SquadChatModalContent({
     if (!uid || !msg?.id || isMessageUnsent(msg)) return;
     setReactionPickerMsgId(null);
 
-    const currentMap = getMessageReactions(msg);
-    const existingUsers = currentMap[emoji] || [];
+    const prevMap = getMessageReactions(msg);
+    const currentMap = parseReactionMap(prevMap);
+    const existingUsers = Array.isArray(currentMap[emoji])
+      ? currentMap[emoji]
+      : [];
     const hasReacted = existingUsers.includes(uid);
     const nextUsers = hasReacted
       ? existingUsers.filter((id) => id !== uid)
@@ -1192,7 +1195,7 @@ function SquadChatModalContent({
 
     const nextMap = { ...currentMap };
     if (nextUsers.length > 0) {
-      nextMap[emoji] = nextUsers;
+      nextMap[emoji] = Array.from(new Set(nextUsers));
     } else {
       delete nextMap[emoji];
     }
@@ -1202,14 +1205,30 @@ function SquadChatModalContent({
       prev.map((m) => (m.id === msg.id ? { ...m, reactions: nextMap } : m))
     );
 
-    const { error } = await supabase
+    const { data: updatedRow, error } = await supabase
       .from("chat_messages")
       .update({ reactions: nextMap })
-      .eq("id", msg.id);
+      .eq("id", msg.id)
+      .select("*")
+      .maybeSingle();
 
-    if (error) {
-      console.warn("Reactions DB column note:", error.message);
+    if (error || !updatedRow) {
+      setLocalReactions((prev) => ({ ...prev, [msg.id]: prevMap }));
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, reactions: prevMap } : m))
+      );
+      alert(
+        "Reaction failed to save: " +
+          (error?.message || "Check UPDATE policy on chat_messages")
+      );
+      return;
     }
+
+    const clean = parseReactionMap(updatedRow.reactions);
+    setLocalReactions((prev) => ({ ...prev, [msg.id]: clean }));
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, reactions: clean } : m))
+    );
   };
 
   const handleCopyMessage = async (msg) => {
@@ -1270,25 +1289,16 @@ function SquadChatModalContent({
         .select("*")
         .maybeSingle();
 
-      if (error) {
-        const fallback = await supabase
-          .from("chat_messages")
-          .update({ content: trimmed })
-          .eq("id", msg.id)
-          .eq("sender_id", uid)
-          .select("*")
-          .maybeSingle();
-        if (fallback.error) throw fallback.error;
+      if (error || !updatedRow) {
+        throw (
+          error ||
+          new Error("Edit did not persist (check UPDATE policy on chat_messages)")
+        );
       }
 
-      const finalMsg = updatedRow || {
-        ...msg,
-        content: trimmed,
-        edited_at: editedIso,
-      };
-
+      const finalMsg = { ...msg, ...updatedRow };
       setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, ...finalMsg } : m))
+        prev.map((m) => (m.id === msg.id ? finalMsg : m))
       );
       setEditedIds((prev) => ({ ...prev, [msg.id]: true }));
       updateRoomLastMessage(finalMsg);
@@ -1323,22 +1333,21 @@ function SquadChatModalContent({
         .select("*")
         .maybeSingle();
 
-      if (error) {
-        const fallback = await supabase
-          .from("chat_messages")
-          .update({ content: "Message unsent", audio_data: null })
-          .eq("id", msg.id)
-          .eq("sender_id", uid)
-          .select("*")
-          .maybeSingle();
-        if (fallback.error) throw fallback.error;
+      if (error || !updatedRow) {
+        throw (
+          error ||
+          new Error(
+            "Unsend did not persist (check UPDATE policy on chat_messages)"
+          )
+        );
       }
 
-      const finalUnsentMsg = updatedRow || {
+      const finalUnsentMsg = {
         ...msg,
+        ...updatedRow,
         content: "Message unsent",
         audio_data: null,
-        unsent_at: unsentIso,
+        unsent_at: updatedRow.unsent_at || unsentIso,
       };
 
       if (editingMsgId === msg.id) {
@@ -1355,7 +1364,7 @@ function SquadChatModalContent({
         return copy;
       });
       setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, ...finalUnsentMsg } : m))
+        prev.map((m) => (m.id === msg.id ? finalUnsentMsg : m))
       );
       updateRoomLastMessage(finalUnsentMsg);
     } catch (err) {
