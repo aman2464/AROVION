@@ -94,12 +94,15 @@ export default function App() {
     }
   }, [sessionUser?.id]);
 
-  const handleOpenChat = (friendProfile = null, openGroupMode = false) => {
-    setChatTargetFriend(friendProfile);
-    setChatCreateGroup(Boolean(openGroupMode));
-    setChatOpen(true);
-    markMessagesRead();
-  };
+  const handleOpenChat = useCallback(
+    (friendProfile = null, openGroupMode = false) => {
+      setChatTargetFriend(friendProfile);
+      setChatCreateGroup(Boolean(openGroupMode));
+      setChatOpen(true);
+      markMessagesRead();
+    },
+    [markMessagesRead]
+  );
 
   const [themeId, setThemeId] = useState(() => {
     try {
@@ -430,7 +433,11 @@ export default function App() {
     const ensureLoopRunning = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       soundEngine.setVolume(volume);
-      if (!soundEngine.isPlaying || !soundEngine.audio || soundEngine.audio.paused) {
+      if (
+        !soundEngine.isPlaying ||
+        !soundEngine.audio ||
+        soundEngine.audio.paused
+      ) {
         soundEngine.start(activeTrack);
       }
     };
@@ -444,21 +451,43 @@ export default function App() {
     };
   }, [musicOn, activeTrack, volume]);
 
+  // Dedicated real-time badge listener for the header chat icon
+  useEffect(() => {
+    const uid = sessionUser?.id;
+    if (!uid) return;
+
+    const badgeChannel = supabase
+      .channel(`chat_icon_badge_${uid}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_messages" },
+        (payload) => {
+          const msg = payload?.new;
+          if (!msg || msg.sender_id === uid) return;
+
+          const isPageHidden =
+            typeof document !== "undefined" && Boolean(document.hidden);
+
+          if (!chatOpen || isPageHidden) {
+            setUnreadChatCount((prev) => prev + 1);
+          } else {
+            markMessagesRead();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(badgeChannel);
+    };
+  }, [sessionUser?.id, chatOpen, markMessagesRead]);
+
   useEffect(() => {
     const uid = sessionUser?.id;
     if (!uid) return;
 
     const msgChannel = supabase
       .channel(`global_unread_${uid}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "chat_messages" },
-        (payload) => {
-          if (payload.new?.sender_id !== uid && !chatOpen) {
-            setUnreadChatCount((c) => c + 1);
-          }
-        }
-      )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "friend_connections" },
@@ -471,7 +500,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(msgChannel);
     };
-  }, [sessionUser?.id, chatOpen, loadPendingRequests]);
+  }, [sessionUser?.id, loadPendingRequests]);
 
   const allNotifications = useMemo(() => {
     const hour = new Date().getHours();
@@ -741,7 +770,7 @@ export default function App() {
               theme.textSecondary || "text-slate-300"
             }`}
           >
-            - {theme.badge} {theme.name}
+- {theme.badge} {theme.name}
           </span>
         </div>
 
