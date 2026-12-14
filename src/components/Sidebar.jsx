@@ -555,7 +555,7 @@ export default function Sidebar({
       </aside>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 md:hidden flex">
+        <div className="fixed inset-0 z-40 safe-area-shell md:hidden flex">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={() => setMobileOpen && setMobileOpen(false)}

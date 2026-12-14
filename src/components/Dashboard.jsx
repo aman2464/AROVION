@@ -663,11 +663,11 @@ export default function Dashboard({
 
   return (
     <div
-      className={`flex-1 relative flex transition-colors duration-500 ${theme.pageBg}`}
+      className={`flex-1 min-w-0 relative flex transition-colors duration-500 ${theme.pageBg}`}
     >
       <ThemeWallpaper themeId={theme.id} />
 
-      <div className="relative z-10 flex w-full min-h-screen">
+      <div className="relative z-10 flex w-full min-w-0 min-h-screen">
         <Sidebar
           user={user}
           profile={profile}
@@ -697,13 +697,13 @@ export default function Dashboard({
         />
 
         <div className="flex-1 min-w-0 flex flex-col">
-          <main className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-16">
+          <main className="w-full max-w-[1440px] min-w-0 overflow-x-clip mx-auto px-3.5 sm:px-6 lg:px-8 py-5 sm:py-6 pb-16">
             {activeTab === "overview" && (
               <div className="space-y-6">
                 <div
-                  className={`rounded-3xl border p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${theme.cardBg}`}
+                  className={`rounded-3xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${theme.cardBg}`}
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p
                         className={`text-xs uppercase tracking-widest font-semibold flex items-center gap-1.5 ${theme.accentText}`}
@@ -741,18 +741,18 @@ export default function Dashboard({
                       <strong className={`uppercase ${theme.secondaryText}`}>
                         {profile?.goal?.replace("_", " ")}
                       </strong>{" "}
-                      - BMI:{" "}
+- BMI:{" "}
                       <strong className={theme.textPrimary}>
                         {profile?.bmi}
                       </strong>{" "}
-                      - Net Calories Today:{" "}
+- Net Calories Today:{" "}
                       <strong className={theme.accentText}>
                         {todayCalories - todayBurned} kcal
                       </strong>
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setActiveTab("log")}
@@ -877,14 +877,16 @@ export default function Dashboard({
                         <button
                           type="button"
                           onClick={() => handleUpdateWater(-1)}
-                          className="text-xs font-bold bg-slate-800 text-slate-200 px-2 py-0.5 rounded-md cursor-pointer"
+                          aria-label="Decrease water glasses"
+                          className="min-w-[28px] min-h-[28px] text-xs font-bold bg-slate-800 text-slate-200 px-2 py-0.5 rounded-md cursor-pointer"
                         >
                           -
                         </button>
                         <button
                           type="button"
                           onClick={() => handleUpdateWater(1)}
-                          className="text-xs font-bold bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded-md cursor-pointer hover:bg-cyan-500/30"
+                          aria-label="Add one glass of water"
+                          className="min-w-[28px] min-h-[28px] text-xs font-bold bg-cyan-500/20 text-cyan-400 px-2 py-0.5 rounded-md cursor-pointer hover:bg-cyan-500/30"
                         >
                           +1
                         </button>
@@ -911,7 +913,7 @@ export default function Dashboard({
 
                 <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                   <div
-                    className={`xl:col-span-2 rounded-3xl border p-5 sm:p-6 ${theme.cardBg}`}
+                    className={`xl:col-span-2 min-w-0 rounded-3xl border p-5 sm:p-6 ${theme.cardBg}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                       <div>
@@ -1113,7 +1115,7 @@ export default function Dashboard({
                   </div>
 
                   <div
-                    className={`rounded-3xl border p-5 sm:p-6 flex flex-col ${theme.cardBg}`}
+                    className={`min-w-0 rounded-3xl border p-5 sm:p-6 flex flex-col ${theme.cardBg}`}
                   >
                     <div className="flex items-center justify-between mb-4">
                       <h3 className={`text-base font-bold ${theme.textPrimary}`}>

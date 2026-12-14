@@ -718,7 +718,7 @@ export default function App() {
 
   if (!authReady || (sessionUser && !profileLoaded)) {
     return (
-      <div className="min-h-dvh bg-[#060b16] text-white flex items-center justify-center gap-2.5 text-sm font-bold">
+      <div className="min-h-dvh safe-area-shell bg-[#060b16] text-white flex items-center justify-center gap-2.5 text-sm font-bold">
         <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
         Loading AROVION...
       </div>
@@ -747,22 +747,22 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-dvh flex flex-col overflow-x-hidden ${
+      className={`min-h-dvh safe-area-shell flex flex-col overflow-x-hidden ${
         theme.pageBg || "bg-[#060b16] text-white"
       }`}
     >
       <header
-        className={`sticky top-0 z-30 border-b px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 ${
+        className={`sticky top-0 z-30 border-b px-2 sm:px-6 py-2 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-2 ${
           theme.headerBg || "bg-slate-950/85 border-white/10 backdrop-blur-xl"
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <img
             src="/logo.png"
             alt="AROVION"
-            className="w-8 h-8 object-contain shrink-0"
+            className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
           />
-          <span className="font-extrabold text-sm sm:text-base bg-gradient-to-r from-amber-400 to-emerald-400 bg-clip-text text-transparent truncate">
+          <span className="font-extrabold text-xs sm:text-base bg-gradient-to-r from-amber-400 to-emerald-400 bg-clip-text text-transparent truncate">
             AROVION
           </span>
           <span
@@ -774,7 +774,7 @@ export default function App() {
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <a
             href={ANDROID_APK_URL}
             download="AROVION-android.apk"
@@ -834,7 +834,7 @@ export default function App() {
             }`}
           >
             <PawPrint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate max-w-[68px] sm:max-w-[110px]">
+            <span className="truncate max-w-[54px] sm:max-w-[110px]">
               {petName || activePetMeta.name}
             </span>
           </button>

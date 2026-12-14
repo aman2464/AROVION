@@ -496,27 +496,31 @@ export function ThemeGalleryModal({ currentThemeId, onSelectTheme, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 safe-area-shell bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[90vh] bg-[#0f172a] border border-white/15 rounded-3xl p-5 sm:p-6 shadow-2xl text-white flex flex-col gap-4"
+        className="w-full max-w-5xl max-h-[86dvh] bg-[#0f172a] border border-white/15 rounded-3xl p-4 sm:p-6 shadow-2xl text-white flex flex-col gap-3.5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2 text-white">
-              <Palette className="w-5 h-5 text-amber-400" />
-              AROVION Theme Gallery ({THEME_LIST.length} Live Themes)
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl font-extrabold flex items-center gap-2 text-white">
+              <Palette className="w-5 h-5 text-amber-400 shrink-0" />
+              <span className="truncate">
+                AROVION Theme Gallery ({THEME_LIST.length} Live Themes)
+              </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              Live animated scenes paired with cinematic multi-instrument music mixes.
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">
+                Live animated scenes paired with cinematic multi-instrument music mixes.
+              </span>
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-xl bg-slate-950 border border-white/10 p-0.5 text-xs font-bold">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex rounded-xl bg-slate-950 border border-white/10 p-0.5 text-[11px] sm:text-xs font-bold">
               {[
                 { id: "all", label: `All (${THEME_LIST.length})` },
                 { id: "dark", label: "Dark" },
@@ -526,7 +530,7 @@ export function ThemeGalleryModal({ currentThemeId, onSelectTheme, onClose }) {
                   key={f.id}
                   type="button"
                   onClick={() => setFilter(f.id)}
-                  className={`px-3 py-1 rounded-lg cursor-pointer transition ${
+                  className={`px-2.5 sm:px-3 py-1 rounded-lg cursor-pointer transition ${
                     filter === f.id
                       ? "bg-gradient-to-r from-amber-400 to-emerald-400 text-slate-950"
                       : "text-slate-400 hover:text-white"
@@ -540,6 +544,7 @@ export function ThemeGalleryModal({ currentThemeId, onSelectTheme, onClose }) {
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close theme gallery"
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer"
             >
               <X className="w-4 h-4" />
